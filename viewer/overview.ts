@@ -142,7 +142,7 @@ function checkHtml(s: MindmapListItem, nowMs: number): string {
       <div class="${s.handoff?.written ? "agent-waiting" : "agent-left"}">${escXml(leftText(s))}</div>
       <div class="agent-meta">${escXml([`Finished ${timeAgo(s.updatedAt, nowMs)}`, place(s)].filter(Boolean).join(" · "))}</div></div>`,
     beside: `<div class="board-actions">
-      <a class="handoff-button ${s.handoff?.written ? "primary" : ""}" href="${escXml(sessionHash(s.id))}" data-focus="check:${id}" aria-label="${escXml(`Check “${s.title}”`)}">Check it</a>
+      <a class="handoff-button ${s.handoff?.written ? "primary" : ""}" href="${escXml(sessionHash(s.id))}" data-board-open="${id}" data-focus="check:${id}" aria-label="${escXml(`Check “${s.title}”`)}">Check it</a>
       <button class="handoff-button quiet" type="button" data-board-checked="${id}" data-focus="checked:${id}" aria-label="${escXml(`Mark “${s.title}” checked`)}">Mark checked</button></div>`,
   });
 }
@@ -175,7 +175,7 @@ const DRAWN_CONFLICTS = 2;
 /** Two sessions that changed the same files, which may conflict when the second is merged. */
 function conflictHtml(pair: OverlapPair, drawn: boolean): string {
   const [first = "", ...rest] = pair.files;
-  const who = (s: MindmapListItem) => `<a href="${escXml(sessionHash(s.id))}" data-focus="${escXml(`meets:${pair.a.id}:${pair.b.id}:${s.id}`)}">${escXml(s.title)}</a>${isFinished(s) ? " (finished)" : ""}`;
+  const who = (s: MindmapListItem) => `<a href="${escXml(sessionHash(s.id))}" data-board-open="${escXml(s.id)}" data-focus="${escXml(`meets:${pair.a.id}:${pair.b.id}:${s.id}`)}">${escXml(s.title)}</a>${isFinished(s) ? " (finished)" : ""}`;
   return `
     <div class="board-conflict" title="${escXml(pair.files.join("\n"))}">
       <code>${escXml(first)}</code>${rest.length ? ` <span class="agent-more">and ${rest.length} more file${rest.length === 1 ? "" : "s"}</span>` : ""}
@@ -258,7 +258,7 @@ function drawBoard(): void {
 function markChecked(id: string, checked: boolean): void {
   const s = state.sessions.find((item) => item.id === id);
   if (!s) return;
-  setChecked(s, checked);
+  setChecked(id, checked ? s.updatedAt : null);
   renderSessions();
   render();
   if (checked) toast(`Marked “${s.title}” checked`, { action: { label: "Undo", run: () => markChecked(id, false) } });
@@ -300,11 +300,11 @@ board.addEventListener("click", (e) => {
   if (boardReplyCopy !== undefined) return void copyReply(boardReplyCopy);
   const sendButton = e.target.closest("[data-board-send]");
   if (sendButton) return send(sendButton.parentElement?.querySelector("textarea"));
-  const card = e.target.closest<HTMLElement>(".agent-card");
-  // Opening a card in a new tab or window is the browser's job.
-  if (!card || e.metaKey || e.ctrlKey || e.shiftKey) return;
+  const link = e.target.closest<HTMLElement>(".agent-card, [data-board-open]");
+  // Opening one in a new tab or window is the browser's job.
+  if (!link || e.metaKey || e.ctrlKey || e.shiftKey) return;
   e.preventDefault();
-  void selectSession(card.dataset.sessionId);
+  void selectSession(link.dataset.boardOpen ?? link.dataset.sessionId);
 });
 
 function send(box: HTMLTextAreaElement | null | undefined): void {

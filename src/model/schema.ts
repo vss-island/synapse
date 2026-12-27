@@ -297,6 +297,8 @@ export interface BoardSteps {
   later: number;
   shown: BoardStep[];
   current: NodeId;
+  /** When the current step got blocked, if it is. */
+  blockedAt?: string;
 }
 
 /** How much a finished session left for you, as the board and the session list say it. */

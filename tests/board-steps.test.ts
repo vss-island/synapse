@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { boardSteps } from "../src/model/board-steps.js";
 import type { TaskStatus } from "../src/model/kinds.js";
-import type { MindmapDocument } from "../src/model/schema.js";
+import { NodeId, Timestamp, type MindmapDocument } from "../src/model/schema.js";
 import { addChild, emptyDoc } from "./fixtures.js";
 
 function planOf(...statuses: TaskStatus[]): MindmapDocument {
@@ -14,6 +14,16 @@ const done = (n: number): TaskStatus[] => Array.from({ length: n }, () => "compl
 const planned = (n: number): TaskStatus[] => Array.from({ length: n }, () => "planned");
 
 describe("boardSteps", () => {
+  it("says when the current step got blocked, whatever was edited on it since", () => {
+    const doc = planOf("blocked");
+    const nodeId = NodeId.parse("t0");
+    const entry = (minute: number, status?: TaskStatus) => ({ timestamp: Timestamp.parse(`2026-01-01T00:0${minute}:00.000Z`), message: "x", nodeId, ...(status ? { status } : {}) });
+    expect(boardSteps(doc)?.blockedAt).toBe(doc.nodes[nodeId]?.updatedAt); // the log has nothing on it
+    doc.activityLog = [entry(6), entry(5, "blocked"), entry(4, "blocked"), entry(3, "in_progress"), entry(2, "blocked")];
+    expect(boardSteps(doc)?.blockedAt).toBe("2026-01-01T00:04:00.000Z");
+    expect(boardSteps(planOf("in_progress"))?.blockedAt).toBeUndefined();
+  });
+
   const labels = (doc: MindmapDocument) => boardSteps(doc)?.shown.map((s) => s.label);
 
   it("shows the steps around the current one and counts the rest", () => {

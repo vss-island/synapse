@@ -23,6 +23,16 @@ export function currentStep(tasks: readonly TaskNode[]): TaskNode | undefined {
   return latestWithStatus(tasks, "blocked") ?? latestWithStatus(tasks, "in_progress") ?? tasks.find((t) => t.status === "planned") ?? tasks.at(-1);
 }
 
+/**
+ * When a blocked task got blocked. Its own time also moves when its notes are edited, so this goes by the
+ * status changes in the activity log, and by its own time only if the log no longer has them.
+ */
+function blockedAt(doc: MindmapDocument, task: TaskNode): string {
+  const changes = doc.activityLog.filter((entry) => entry.nodeId === task.id && entry.status !== undefined);
+  const before = changes.findIndex((entry) => entry.status !== "blocked");
+  return (before === -1 ? changes : changes.slice(0, before)).at(-1)?.timestamp ?? task.updatedAt;
+}
+
 /** Undefined for a session with no tasks. */
 export function boardSteps(doc: MindmapDocument): BoardSteps | undefined {
   const tasks = tasksInOrder(doc);
@@ -40,6 +50,7 @@ export function boardSteps(doc: MindmapDocument): BoardSteps | undefined {
     earlier: from,
     shown: shown.map(({ id, label, status, updatedAt }) => ({ id, label: label.length > MAX_LABEL ? `${label.slice(0, MAX_LABEL - 1)}…` : label, status, updatedAt })),
     current: current.id,
+    ...(current.status === "blocked" ? { blockedAt: blockedAt(doc, current) } : {}),
     later: tasks.length - to,
   };
 }

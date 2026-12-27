@@ -266,6 +266,43 @@ describe("viewer page", () => {
       expect(page.document.activeElement?.getAttribute("data-node-id")).toBe("mm_one_step");
     });
 
+    it("is what Check it opens, also for the session whose map was open when it finished", async () => {
+      const doc = finished("mm_one");
+      const step = doc.nodes[NodeId.parse("mm_one_step")];
+      if (step?.type !== "task") throw new Error("no step");
+      step.status = "in_progress";
+      const page = openViewer({ docs: [doc] });
+      await page.settle();
+      step.status = "completed";
+      page.emit({ type: "mindmap_updated", id: doc.id, item: listItem(doc, { totalTasks: 1, completedTasks: 1, handoff: { written: true, settle: 1, notes: 0 } }) });
+      await page.settle();
+      page.click("#overview-btn");
+      page.click('[data-focus="check:mm_one"]');
+      await page.settle();
+      expect(shown(page)).toBe(true);
+    });
+
+    it("can be marked checked and put back, and marks only the version on screen", async () => {
+      const doc = finished("mm_one");
+      const done = { totalTasks: 1, completedTasks: 1 };
+      const page = openViewer({ docs: [doc], items: [listItem(doc, done)] });
+      await page.settle();
+      const button = () => page.document.querySelector("#handoff [data-checked]")?.textContent;
+      const later = Timestamp.parse(new Date(Date.parse(doc.updatedAt) + 1000).toISOString());
+      page.server.hold("/api/mindmaps/mm_one");
+      page.emit({ type: "mindmap_updated", id: doc.id, item: listItem({ ...doc, updatedAt: later }, done) });
+      expect(button()).toBe("Mark checked");
+      page.click("#handoff [data-checked]");
+      expect(page.window.localStorage.getItem("synapse.checked.mm_one")).toBe(doc.updatedAt);
+      expect(button()).toBe("Mark checked"); // the later change isn't
+
+      page.emit({ type: "mindmap_updated", id: doc.id, item: listItem(doc, done) });
+      expect(button()).toBe("✓ Checked");
+      page.click("#handoff [data-checked]");
+      expect(button()).toBe("Mark checked");
+      page.server.release("/api/mindmaps/mm_one");
+    });
+
     it("copies a prompt for another agent", async () => {
       const page = openViewer({ docs: [finished("mm_one")] });
       let copied = "";
