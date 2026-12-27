@@ -2657,6 +2657,31 @@ describe("viewer page", () => {
       expect(focused()).toBe("peek:mm_one");
     });
 
+    it("tabs out, and closes, to the lane's heading once the card has moved into a closed lane", async () => {
+      const { page, one, key, focus, focused } = await board();
+      const tab = async (shiftKey = false) => {
+        page.document.activeElement?.dispatchEvent(new page.window.KeyboardEvent("keydown", { key: "Tab", shiftKey, bubbles: true, cancelable: true }));
+        await page.settle();
+      };
+      page.click('[data-peek="mm_one"]');
+      await page.settle();
+      const quiet = { ...one, updatedAt: Timestamp.parse(new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()) };
+      page.server.docs[0] = quiet;
+      page.emit({ type: "mindmap_updated", id: "mm_one", item: listItem(quiet) });
+      await page.settle();
+      expect(page.document.querySelector(card("mm_one"))?.closest("details:not([open])")).not.toBeNull();
+
+      focus("[data-peek-open]");
+      await tab();
+      expect(focused()).toBe("fold:resting");
+      focus("#peek");
+      await tab(true);
+      expect(focused()).toBe("fold:resting");
+      focus("#peek");
+      await key("Escape");
+      expect(focused()).toBe("fold:resting");
+    });
+
     it("drops an answer that arrives after you moved on", async () => {
       const { page, peek, title, key, focus } = await board();
       page.server.hold("/api/mindmaps/mm_one");
