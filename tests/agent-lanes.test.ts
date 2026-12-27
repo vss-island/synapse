@@ -106,6 +106,10 @@ describe("work to check", () => {
     expect(needsCheck({ ...toSettle, handoff: { written: false, settle: 2, notes: 0 } }, { ...UNKNOWN, seen: looked }, NOW)).toBe(false);
   });
 
+  it("comes back when you take the mark back, though you've seen it", () => {
+    expect(needsCheck(done, { seen: looked, checkedAt: null }, NOW)).toBe(true);
+  });
+
   it("stops asking about old work you never opened, unless there's something to settle", () => {
     const later = Date.parse(UPDATED) + CHECK_WITHIN_MS + 1;
     expect(needsCheck(done, UNKNOWN, later)).toBe(false);
@@ -129,7 +133,7 @@ describe("the order of what needs you", () => {
 
   it("counts from when the step was blocked, not from the session's last change", () => {
     const id = NodeId.parse("t");
-    const steps = { earlier: 0, later: 0, current: id, shown: [{ id, label: "T", status: "blocked" as const, updatedAt: UPDATED }] };
+    const steps = { earlier: 0, later: 0, current: id, shown: [], blockedAt: UPDATED };
     expect(blockedSince(session("mm_a", { blockedTasks: 1, updatedAt: LATER, steps }))).toBe(UPDATED);
     expect(blockedSince(session("mm_a", { blockedTasks: 1, updatedAt: LATER }))).toBe(LATER);
   });

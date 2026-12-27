@@ -14,11 +14,12 @@ export type Lane = (typeof LANES)[number];
 /** What this browser knows of a session: what you've seen of it, and up to when you've marked it checked. */
 export interface Known {
   seen: Seen | undefined;
-  checkedAt: string | undefined;
+  /** Null once you've taken the mark back, which outweighs having seen it. */
+  checkedAt: string | null | undefined;
 }
 
 /** You marked a session checked, and it hasn't changed since. */
-export const isChecked = (s: MindmapListItem, checkedAt: string | undefined): boolean => checkedAt !== undefined && s.updatedAt.localeCompare(checkedAt) <= 0;
+export const isChecked = (s: MindmapListItem, checkedAt: Known["checkedAt"]): boolean => typeof checkedAt === "string" && s.updatedAt.localeCompare(checkedAt) <= 0;
 
 /** Finished work you never opened stops asking to be checked after this long. */
 export const CHECK_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
@@ -29,7 +30,7 @@ export const CHECK_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
  */
 export function needsCheck(s: MindmapListItem, { seen, checkedAt }: Known, nowMs: number): boolean {
   if (!isFinished(s) || isChecked(s, checkedAt)) return false;
-  if (s.handoff?.written && s.handoff.settle > 0) return true;
+  if (checkedAt === null || (s.handoff?.written && s.handoff.settle > 0)) return true;
   if (seen !== undefined && !changedSince(s, seen)) return false;
   return nowMs - Date.parse(s.updatedAt) <= CHECK_WITHIN_MS;
 }
@@ -62,8 +63,7 @@ export function sessionsByLane(items: readonly MindmapListItem[], knownOf: (s: M
 }
 
 /** When the step a session is blocked on got blocked. */
-export const blockedSince = (s: MindmapListItem): string =>
-  s.steps?.shown.find((step) => step.id === s.steps?.current && step.status === "blocked")?.updatedAt ?? s.updatedAt;
+export const blockedSince = (s: MindmapListItem): string => s.steps?.blockedAt ?? s.updatedAt;
 
 /**
  * What needs you, most pressing first: questions an agent is waiting on (`asking`), other blocked steps, work

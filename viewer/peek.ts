@@ -63,6 +63,8 @@ document.addEventListener("pointerdown", () => (pointing = true), true);
 document.addEventListener("keydown", () => (pointing = false), true);
 
 const cardOf = (id: string) => board.querySelector<HTMLElement>(`.agent-card[data-session-id="${CSS.escape(id)}"]`);
+/** The heading to stop at instead of a card in a closed lane, which can't take the focus. */
+const closedLaneOf = (id: string) => cardOf(id)?.closest("details:not([open])")?.querySelector<HTMLElement>("summary");
 
 function boardCards(): BoardCards {
   // Every lane, though an empty one isn't drawn, so a lane keeps its place when another empties.
@@ -101,7 +103,7 @@ function close({ refocus = true } = {}): void {
   document.body.classList.remove("peek-open");
   markCard();
   announce("", "");
-  if (refocus && ours) cardOf(id)?.focus();
+  if (refocus && ours) (closedLaneOf(id) ?? cardOf(id))?.focus();
 }
 
 async function load(target: Peek): Promise<void> {
@@ -252,15 +254,17 @@ panel.addEventListener("click", (e) => {
 /**
  * The panel comes after the whole board in the page, so Tab goes into it from the peeked card:
  * Shift+Tab goes back, and Tab past its end carries on along the board from that card's button.
+ * If the card is in a closed lane by now, that lane's heading stands in for it.
  */
 function tabAcross(e: KeyboardEvent): void {
   if (!peek) return;
   const card = cardOf(peek.id);
+  const lane = closedLaneOf(peek.id);
   const controls = panel.querySelectorAll("button, a[href]");
   let to: HTMLElement | null | undefined;
   if (!e.shiftKey && e.target === card) to = panel;
-  else if (e.shiftKey && e.target === panel) to = card;
-  else if (!e.shiftKey && e.target === controls[controls.length - 1]) to = card?.parentElement?.querySelector<HTMLElement>("[data-peek]");
+  else if (e.shiftKey && e.target === panel) to = lane ?? card;
+  else if (!e.shiftKey && e.target === controls[controls.length - 1]) to = lane ?? card?.parentElement?.querySelector<HTMLElement>("[data-peek]");
   if (!to) return;
   e.preventDefault();
   to.focus();

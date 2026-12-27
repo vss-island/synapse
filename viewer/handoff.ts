@@ -236,8 +236,9 @@ function act(target: Element): boolean {
   const el = target.closest<HTMLElement | SVGElement>("[data-checked], [data-prompt], [data-show-node], [data-all-changes], [data-show-map]");
   if (!el) return false;
   if (el.dataset.checked !== undefined) {
-    const item = state.sessions.find((s) => s.id === state.currentDoc?.id);
-    if (item) setChecked(item, el.dataset.checked === "yes");
+    // As of the page you're reading: the session list can already know of a later change.
+    const { currentDoc } = state;
+    if (currentDoc) setChecked(currentDoc.id, el.dataset.checked === "yes" ? currentDoc.updatedAt : null);
     renderSessions();
     render();
   } else if (el.dataset.prompt !== undefined) {
