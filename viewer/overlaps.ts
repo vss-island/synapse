@@ -87,6 +87,22 @@ export function findOverlaps(items: readonly MindmapListItem[], nowMs: number): 
   return overlaps;
 }
 
+/** Two sessions that changed the same files. */
+export interface OverlapPair {
+  a: MindmapListItem;
+  b: MindmapListItem;
+  files: string[];
+}
+
+/** Each two sessions with files in common once, in the order `items` gives the first of them. */
+export function overlapPairs(items: readonly MindmapListItem[], overlaps: ReadonlyMap<string, readonly Overlap[]>): OverlapPair[] {
+  const done = new Set<string>();
+  return items.flatMap((a) => {
+    done.add(a.id);
+    return (overlaps.get(a.id) ?? []).flatMap(({ other, files }) => (done.has(other.id) ? [] : [{ a, b: other, files }]));
+  });
+}
+
 /** The most file names a tooltip lists for one session. */
 const MAX_NAMED = 10;
 

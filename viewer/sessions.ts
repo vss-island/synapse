@@ -13,7 +13,8 @@ import { overlapLines } from "./overlap-view.js";
 import { closeDrawer, remember, remembered } from "./panels.js";
 import { onPinsElsewhere, pins, setPinned } from "./pin-store.js";
 import { PINNED_GROUP, PIN_MARK, groupWithPinned, pinnedFirst, withPin } from "./pins.js";
-import { repoKey } from "./agent-lanes.js";
+import { isChecked, repoKey } from "./agent-lanes.js";
+import { checkedAtOf } from "./checked-store.js";
 import { STATUS_FILTERS, inOrder, isFinished, isIdle, sessionsInView, visibleSessions, type SessionView } from "./session-filter.js";
 import { ARCHIVED_GROUP, repoName, worktreeName } from "./session-groups.js";
 import { OVERVIEW_HASH, isOverviewHash, sessionHash, sessionIdFromHash } from "./session-link.js";
@@ -184,7 +185,7 @@ function sessionItemHtml(s: MindmapListItem, flat: boolean, overlapLine: string,
       </div>
       ${s.blockedTasks > 0 && !s.archivedAt ? `<div class="session-task blocked" ${s.blockedNote ? `title="${escXml(s.blockedNote)}"` : ""}>Needs you: ${escXml(needs(s))}</div>` : ""}
       ${s.activeTask && !s.archivedAt ? `<div class="session-task ${idle ? "idle" : ""}" ${idle ? `title="Idle: no update for ${escXml(timeAgo(s.updatedAt).replace(" ago", ""))}"` : ""}>Now: ${escXml(s.activeTask)}</div>` : ""}
-      ${s.handoff && !s.archivedAt ? `<div class="session-task ${s.handoff.written && s.handoff.settle ? "blocked" : ""}">${escXml(handoffText(s.handoff))}</div>` : ""}
+      ${s.handoff && !s.archivedAt ? `<div class="session-task ${s.handoff.written && s.handoff.settle && !isChecked(s, checkedAtOf(s.id)) ? "blocked" : ""}">${escXml(handoffText(s.handoff))}</div>` : ""}
       ${overlapLine}
       <div class="session-progress">
         ${progressBeads({ total: s.totalTasks, done: s.completedTasks, at: s.blockedTasks > 0 ? "hot" : s.activeTask ? "now" : null })}

@@ -38,7 +38,7 @@ See the plan and the code it touches on one live canvas. Finished steps have a r
 
 ![Split view: the plan's steps in a row, joined to the parts of the code they touch](docs/screenshots/split-view.png)
 
-Running several agents at once? Click **Overview** (or press **o**) for a board of every session, in lanes for what needs you, what's working, what's waiting and what's done. When an agent gets blocked in a session you aren't looking at, the viewer tells you. Come back to a session and **Catch up** steps through every card the agent changed since you last looked.
+Running several agents at once? Click **Overview** (or press **o**) for a board that starts with what needs you: questions to answer, blocked steps, and finished work to check. Agents that are fine take a couple of lines each. When an agent gets blocked in a session you aren't looking at, the viewer tells you. Come back to a session and **Catch up** steps through every card the agent changed since you last looked.
 
 ### 3. Plan & Tasks View + Changes Tab
 The **Changes** tab shows what kind of change the agent made in each file (added, modified, fixed, refactored, renamed, removed, tested). Pick a kind to ring every plan step and part of the code with that kind of change:
@@ -56,9 +56,9 @@ Sessions are grouped by repository (with pinned sessions at the top). Hover over
 <img src="docs/screenshots/archive-sessions.png" alt="Sessions panel with the Archived toggle active and Restore and Delete buttons shown on a hovered session" width="260">
 
 ### 6. Overview Board & Peek
-See every agent at once across **Needs you**, **Working**, **Waiting**, and **Done** lanes, each session a row of its steps. When two sessions changed the same file, a coral synapse joins them and names it. When an agent is waiting for an answer, you can give it right there:
+What needs you comes first: questions to answer right there, steps only you can unblock, and finished work to check. Beside it are the agents running without you, and any two sessions that changed the same file:
 
-![Overview board with a question to answer, and two sessions joined by the files they share](docs/screenshots/overview-board.png)
+![Overview board with a question to answer, and the agents running without you](docs/screenshots/overview-board.png)
 
 Press **Space** on a session to peek at its next steps and recent activity without leaving the board:
 

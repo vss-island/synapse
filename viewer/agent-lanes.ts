@@ -7,23 +7,40 @@ import type { MindmapListItem } from "../src/model/schema.js";
 import { changedSince, type Seen } from "./seen.js";
 import { isFinished, isIdle } from "./session-filter.js";
 
-/** Left to right on the board: what needs you first, what's done last. */
-export const LANES = ["blocked", "working", "waiting", "done"] as const;
+/** In the order the board shows them: what needs you first, what's finished and checked last. */
+export const LANES = ["needs", "running", "resting", "finished"] as const;
 export type Lane = (typeof LANES)[number];
 
-export const LANE_LABELS: Record<Lane, { title: string; hint: string }> = {
-  blocked: { title: "Needs you", hint: "Sessions with a blocked task" },
-  working: { title: "Working", hint: "Sessions with a task in progress that changed in the last day" },
-  waiting: { title: "Waiting", hint: "Sessions with no task in progress, or none that changed in the last day" },
-  done: { title: "Done", hint: "Sessions with every task completed" },
-};
+/** What this browser knows of a session: what you've seen of it, and up to when you've marked it checked. */
+export interface Known {
+  seen: Seen | undefined;
+  checkedAt: string | undefined;
+}
 
-/** The lane a session belongs in. A blocked task outranks everything: it's the one that needs you. */
-export function laneOf(s: MindmapListItem, nowMs: number): Lane {
-  if (s.blockedTasks > 0) return "blocked";
-  if (isFinished(s)) return "done";
-  if (s.activeTask !== undefined && !isIdle(s, nowMs)) return "working";
-  return "waiting";
+/** You marked a session checked, and it hasn't changed since. */
+export const isChecked = (s: MindmapListItem, checkedAt: string | undefined): boolean => checkedAt !== undefined && s.updatedAt.localeCompare(checkedAt) <= 0;
+
+/** Finished work you never opened stops asking to be checked after this long. */
+export const CHECK_WITHIN_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Whether a finished session's work is still to be checked. Opening it is enough, unless the agent left
+ * something to settle: that stays until you mark the session checked.
+ */
+export function needsCheck(s: MindmapListItem, { seen, checkedAt }: Known, nowMs: number): boolean {
+  if (!isFinished(s) || isChecked(s, checkedAt)) return false;
+  if (s.handoff?.written && s.handoff.settle > 0) return true;
+  if (seen !== undefined && !changedSince(s, seen)) return false;
+  return nowMs - Date.parse(s.updatedAt) <= CHECK_WITHIN_MS;
+}
+
+/** The lane a session belongs in. A blocked step outranks everything: it's waiting on you. */
+export function laneOf(s: MindmapListItem, known: Known, nowMs: number): Lane {
+  if (s.blockedTasks > 0) return "needs";
+  if (isFinished(s)) return needsCheck(s, known, nowMs) ? "needs" : "finished";
+  if (s.activeTask !== undefined && !isIdle(s, nowMs)) return "running";
+  // An agent between two steps, or still planning, hasn't stopped.
+  return nowMs - Date.parse(s.updatedAt) < STALLED_AFTER_MS ? "running" : "resting";
 }
 
 /**
@@ -32,50 +49,41 @@ export function laneOf(s: MindmapListItem, nowMs: number): Lane {
  */
 export const STALLED_AFTER_MS = 30 * 60 * 1000;
 
-/** Whether a session in the Working lane has gone quiet. Long steps go quiet too, so this is a hint, not a lane. */
+/** Whether a session with a step under way has gone quiet. Long steps go quiet too, so this is a hint, not a lane. */
 export function isStalled(s: MindmapListItem, nowMs: number): boolean {
-  return laneOf(s, nowMs) === "working" && nowMs - Date.parse(s.updatedAt) >= STALLED_AFTER_MS;
+  return s.blockedTasks === 0 && s.activeTask !== undefined && !isIdle(s, nowMs) && nowMs - Date.parse(s.updatedAt) >= STALLED_AFTER_MS;
 }
 
 /** The sessions that aren't archived, by lane, each lane in the order `items` gives them. */
-export function sessionsByLane(items: readonly MindmapListItem[], nowMs: number): Record<Lane, MindmapListItem[]> {
-  const lanes: Record<Lane, MindmapListItem[]> = { blocked: [], working: [], waiting: [], done: [] };
-  for (const s of items) if (!s.archivedAt) lanes[laneOf(s, nowMs)].push(s);
+export function sessionsByLane(items: readonly MindmapListItem[], knownOf: (s: MindmapListItem) => Known, nowMs: number): Record<Lane, MindmapListItem[]> {
+  const lanes: Record<Lane, MindmapListItem[]> = { needs: [], running: [], resting: [], finished: [] };
+  for (const s of items) if (!s.archivedAt) lanes[laneOf(s, knownOf(s), nowMs)].push(s);
   return lanes;
 }
 
-/** What the board shows: one repository's sessions or every one, and all of them or only those that need you. */
-export interface OverviewFilter {
-  /** A repository's path, "" for sessions outside one, or null for every repository. */
-  repo: string | null;
-  needsMe: boolean;
-}
-
-export const ALL_SESSIONS: OverviewFilter = { repo: null, needsMe: false };
-
-/** The repository a session is grouped under, as in the session list. */
-export const repoKey = (s: MindmapListItem): string => s.repoPath ?? s.workspacePath ?? "";
+/** When the step a session is blocked on got blocked. */
+export const blockedSince = (s: MindmapListItem): string =>
+  s.steps?.shown.find((step) => step.id === s.steps?.current && step.status === "blocked")?.updatedAt ?? s.updatedAt;
 
 /**
- * Whether a session is waiting on you: an agent blocked on a question, or one that finished work you
- * haven't looked at since (or never opened).
+ * What needs you, most pressing first: questions an agent is waiting on (`asking`), other blocked steps, work
+ * with something to settle, then the rest to check. Pinned ones lead their kind, then the longest blocked, or the latest finished.
  */
-export function needsYou(s: MindmapListItem, seen: Seen | undefined): boolean {
-  if (s.blockedTasks > 0) return true;
-  return isFinished(s) && (seen === undefined || changedSince(s, seen));
+export function byNeed(items: readonly MindmapListItem[], asking: (s: MindmapListItem) => boolean, pinned: readonly string[]): MindmapListItem[] {
+  const rank = (s: MindmapListItem) => (s.blockedTasks > 0 ? (asking(s) ? 0 : 1) : s.handoff?.written && s.handoff.settle > 0 ? 2 : 3);
+  const pin = (s: MindmapListItem) => (pinned.includes(s.id) ? pinned.indexOf(s.id) : pinned.length);
+  const time = (a: MindmapListItem, b: MindmapListItem) => (a.blockedTasks > 0 ? blockedSince(a).localeCompare(blockedSince(b)) : b.updatedAt.localeCompare(a.updatedAt));
+  return [...items].sort((a, b) => rank(a) - rank(b) || pin(a) - pin(b) || time(a, b));
 }
 
-/** The sessions the board shows under `filter`. `seenOf` says what you've seen of each. */
-export function filterOverview(items: readonly MindmapListItem[], filter: OverviewFilter, seenOf: (id: string) => Seen | undefined): MindmapListItem[] {
-  return items.filter((s) => (filter.repo === null || repoKey(s) === filter.repo) && (!filter.needsMe || needsYou(s, seenOf(s.id))));
-}
+/** The repository a session is grouped under, as in the session list: "" outside one. */
+export const repoKey = (s: MindmapListItem): string => s.repoPath ?? s.workspacePath ?? "";
 
-/** A filter read back from storage, or showing everything if it isn't one. */
-export function parseOverviewFilter(value: unknown): OverviewFilter {
-  if (typeof value !== "object" || value === null) return ALL_SESSIONS;
+/** The repository the board shows, read back from storage: its path, "" for sessions outside one, or null for all of them. */
+export function parseOverviewRepo(value: unknown): string | null {
+  if (typeof value !== "object" || value === null) return null;
   const repo: unknown = Reflect.get(value, "repo");
-  const needsMe: unknown = Reflect.get(value, "needsMe");
-  return { repo: typeof repo === "string" ? repo : null, needsMe: needsMe === true };
+  return typeof repo === "string" ? repo : null;
 }
 
 /** Something a live update changed that is worth telling someone who isn't looking at that session. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { MindmapId, type MindmapListItem } from "../src/model/schema.js";
-import { ALL_SESSIONS, attentionChange, STALLED_AFTER_MS, filterOverview, isStalled, laneOf, needsYou, parseOverviewFilter, sessionsByLane, tabTitle } from "../viewer/agent-lanes.js";
+import { MindmapId, NodeId, type MindmapListItem } from "../src/model/schema.js";
+import { attentionChange, blockedSince, byNeed, CHECK_WITHIN_MS, isStalled, laneOf, needsCheck, parseOverviewRepo, repoKey, sessionsByLane, STALLED_AFTER_MS, tabTitle, type Known } from "../viewer/agent-lanes.js";
 import { IDLE_AFTER_MS } from "../viewer/session-filter.js";
 
 const UPDATED = "2026-10-30T12:00:00.000Z";
@@ -11,16 +11,28 @@ function session(id: string, fields: Partial<MindmapListItem> = {}): MindmapList
   return { id: MindmapId.parse(id), title: id, updatedAt: UPDATED, createdAt: UPDATED, ...counts, ...fields };
 }
 
+const UNKNOWN: Known = { seen: undefined, checkedAt: undefined };
+const LATER = "2026-10-30T12:05:00.000Z";
+
 describe("overview lanes", () => {
   it("puts a blocked session in front of you, whatever else it is doing", () => {
-    expect(laneOf(session("mm_a", { blockedTasks: 1, activeTask: "Other" }), NOW)).toBe("blocked");
-    expect(laneOf(session("mm_a", { activeTask: "Doing" }), NOW)).toBe("working");
-    expect(laneOf(session("mm_a", { completedTasks: 2 }), NOW)).toBe("done");
-    expect(laneOf(session("mm_a"), NOW)).toBe("waiting");
+    expect(laneOf(session("mm_a", { blockedTasks: 1, activeTask: "Other" }), UNKNOWN, NOW)).toBe("needs");
+    expect(laneOf(session("mm_a", { activeTask: "Doing" }), UNKNOWN, NOW)).toBe("running");
   });
 
-  it("counts an active task nobody has touched for a day as waiting, not working", () => {
-    expect(laneOf(session("mm_a", { activeTask: "Doing" }), NOW + IDLE_AFTER_MS)).toBe("waiting");
+  it("puts finished work in front of you until it's checked", () => {
+    const done = session("mm_a", { completedTasks: 2 });
+    expect(laneOf(done, UNKNOWN, NOW)).toBe("needs");
+    expect(laneOf(done, { ...UNKNOWN, checkedAt: UPDATED }, NOW)).toBe("finished");
+  });
+
+  it("counts an agent between two steps as running, until it has gone quiet", () => {
+    expect(laneOf(session("mm_a"), UNKNOWN, NOW)).toBe("running");
+    expect(laneOf(session("mm_a"), UNKNOWN, Date.parse(UPDATED) + STALLED_AFTER_MS)).toBe("resting");
+  });
+
+  it("counts an active task nobody has touched for a day as paused, not running", () => {
+    expect(laneOf(session("mm_a", { activeTask: "Doing" }), UNKNOWN, NOW + IDLE_AFTER_MS)).toBe("resting");
   });
 
   it("notices a working agent that has gone quiet, but not a blocked, finished or abandoned one", () => {
@@ -39,10 +51,11 @@ describe("overview lanes", () => {
         session("mm_old", { activeTask: "B" }),
         session("mm_archived", { activeTask: "C", archivedAt: UPDATED }),
       ],
+      () => UNKNOWN,
       NOW,
     );
-    expect(lanes.working.map((s): string => s.id)).toEqual(["mm_new", "mm_old"]);
-    expect([...lanes.blocked, ...lanes.waiting, ...lanes.done]).toEqual([]);
+    expect(lanes.running.map((s): string => s.id)).toEqual(["mm_new", "mm_old"]);
+    expect([...lanes.needs, ...lanes.resting, ...lanes.finished]).toEqual([]);
   });
 });
 
@@ -73,39 +86,65 @@ describe("tab title", () => {
   });
 });
 
-describe("filtering the board", () => {
-  const LATER = "2026-10-30T12:05:00.000Z";
+describe("work to check", () => {
   const looked = { at: UPDATED, nodes: {} };
+  const done = session("mm_a", { completedTasks: 2 });
+  const toSettle = session("mm_a", { completedTasks: 2, handoff: { written: true, settle: 2, notes: 0 } });
 
-  it("counts blocked sessions, and finished ones you haven't looked at since, as needing you", () => {
-    expect(needsYou(session("mm_a", { blockedTasks: 1 }), looked)).toBe(true);
-    expect(needsYou(session("mm_a", { completedTasks: 2 }), undefined)).toBe(true);
-    expect(needsYou(session("mm_a", { completedTasks: 2, updatedAt: LATER }), looked)).toBe(true);
-    expect(needsYou(session("mm_a", { completedTasks: 2 }), looked)).toBe(false);
-    expect(needsYou(session("mm_a", { activeTask: "Doing" }), undefined)).toBe(false);
+  it("is done with once you've opened it, until it changes", () => {
+    expect(needsCheck(done, UNKNOWN, NOW)).toBe(true);
+    expect(needsCheck(done, { ...UNKNOWN, seen: looked }, NOW)).toBe(false);
+    expect(needsCheck({ ...done, updatedAt: LATER }, { ...UNKNOWN, seen: looked }, NOW)).toBe(true);
+    expect(needsCheck(session("mm_a", { activeTask: "Doing" }), UNKNOWN, NOW)).toBe(false);
   });
 
-  it("keeps one repository's sessions, or those outside any", () => {
+  it("stays after opening while the agent left something to settle, until you mark it checked", () => {
+    expect(needsCheck(toSettle, { ...UNKNOWN, seen: looked }, NOW)).toBe(true);
+    expect(needsCheck(toSettle, { seen: looked, checkedAt: UPDATED }, NOW)).toBe(false);
+    expect(needsCheck({ ...toSettle, updatedAt: LATER }, { seen: looked, checkedAt: UPDATED }, NOW)).toBe(true);
+    // Risks it only noted on the map weren't put to you.
+    expect(needsCheck({ ...toSettle, handoff: { written: false, settle: 2, notes: 0 } }, { ...UNKNOWN, seen: looked }, NOW)).toBe(false);
+  });
+
+  it("stops asking about old work you never opened, unless there's something to settle", () => {
+    const later = Date.parse(UPDATED) + CHECK_WITHIN_MS + 1;
+    expect(needsCheck(done, UNKNOWN, later)).toBe(false);
+    expect(needsCheck(toSettle, UNKNOWN, later)).toBe(true);
+  });
+});
+
+describe("the order of what needs you", () => {
+  it("goes from a waiting agent to blocked steps to work to settle to the rest", () => {
     const items = [
-      session("mm_app", { repoPath: "/code/app", workspacePath: "/code/app-wt" }),
-      session("mm_lib", { workspacePath: "/code/lib" }),
-      session("mm_none"),
+      session("mm_done", { completedTasks: 2 }),
+      session("mm_settle", { completedTasks: 2, handoff: { written: true, settle: 1, notes: 0 } }),
+      session("mm_new", { blockedTasks: 1, updatedAt: LATER }),
+      session("mm_old", { blockedTasks: 1 }),
+      session("mm_asks", { blockedTasks: 1, updatedAt: LATER }),
     ];
-    const ids = (repo: string | null) => filterOverview(items, { repo, needsMe: false }, () => undefined).map((s): string => s.id);
-    expect(ids("/code/app")).toEqual(["mm_app"]);
-    expect(ids("/code/lib")).toEqual(["mm_lib"]);
-    expect(ids("")).toEqual(["mm_none"]);
-    expect(ids(null)).toEqual(["mm_app", "mm_lib", "mm_none"]);
+    const ids = (pins: string[]) => byNeed(items, (s) => s.id === "mm_asks", pins).map((s): string => s.id);
+    expect(ids([])).toEqual(["mm_asks", "mm_old", "mm_new", "mm_settle", "mm_done"]);
+    expect(ids(["mm_done", "mm_new"])).toEqual(["mm_asks", "mm_new", "mm_old", "mm_settle", "mm_done"]);
   });
 
-  it("combines the repository with needing you", () => {
-    const items = [session("mm_a", { repoPath: "/a", blockedTasks: 1 }), session("mm_b", { repoPath: "/a" }), session("mm_c", { repoPath: "/c", blockedTasks: 1 })];
-    expect(filterOverview(items, { repo: "/a", needsMe: true }, () => looked).map((s): string => s.id)).toEqual(["mm_a"]);
+  it("counts from when the step was blocked, not from the session's last change", () => {
+    const id = NodeId.parse("t");
+    const steps = { earlier: 0, later: 0, current: id, shown: [{ id, label: "T", status: "blocked" as const, updatedAt: UPDATED }] };
+    expect(blockedSince(session("mm_a", { blockedTasks: 1, updatedAt: LATER, steps }))).toBe(UPDATED);
+    expect(blockedSince(session("mm_a", { blockedTasks: 1, updatedAt: LATER }))).toBe(LATER);
+  });
+});
+
+describe("the board's repository", () => {
+  it("is the one a session's worktrees share, or its folder, or none", () => {
+    expect(repoKey(session("mm_a", { repoPath: "/code/app", workspacePath: "/code/app-wt" }))).toBe("/code/app");
+    expect(repoKey(session("mm_a", { workspacePath: "/code/lib" }))).toBe("/code/lib");
+    expect(repoKey(session("mm_a"))).toBe("");
   });
 
-  it("reads a stored filter back, or shows everything", () => {
-    expect(parseOverviewFilter({ repo: "/a", needsMe: true })).toEqual({ repo: "/a", needsMe: true });
-    expect(parseOverviewFilter({ repo: 3, needsMe: "yes" })).toEqual(ALL_SESSIONS);
-    expect(parseOverviewFilter(null)).toEqual(ALL_SESSIONS);
+  it("is read back from storage, also as 1.7.0 stored it, or is all of them", () => {
+    expect(parseOverviewRepo({ repo: "/a", needsMe: true })).toBe("/a");
+    expect(parseOverviewRepo({ repo: 3 })).toBeNull();
+    expect(parseOverviewRepo(null)).toBeNull();
   });
 });

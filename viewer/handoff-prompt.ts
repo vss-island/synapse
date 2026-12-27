@@ -4,7 +4,7 @@
  */
 
 import type { HandoffPoint } from "../src/model/handoff.js";
-import type { MindmapDocument } from "../src/model/schema.js";
+import type { MindmapDocument, MindmapListItem } from "../src/model/schema.js";
 
 export interface PromptSource {
   doc: MindmapDocument;
@@ -32,3 +32,15 @@ export const settlePrompt = (item: HandoffPoint, source: PromptSource): string =
 
 export const changePrompt = (item: HandoffPoint, source: PromptSource): string =>
   `${about(item, source, source.written ? "It made this choice without asking me:" : "It recorded this decision:")}\n\nI may want this done differently. Tell me what depends on it and what the alternatives would take, and wait for my answer before you change anything.`;
+
+/** The start of a reply to a blocked agent that isn't waiting for one here, for you to finish in its chat. */
+export function blockedReply(s: MindmapListItem): string {
+  const note = (s.blockedNote ?? "").trim();
+  return [
+    `This is about "${s.title}" (Synapse mindmap ${s.id}). ${s.blockedTask ? `You marked the step "${s.blockedTask}" as blocked` : "You marked a step as blocked"}${note ? ":" : "."}`,
+    note.split("\n").map((line) => (line.trim() ? `> ${line}` : "")).join("\n"),
+    "My reply: ",
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+}

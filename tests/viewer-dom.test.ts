@@ -2090,9 +2090,9 @@ describe("viewer page", () => {
       await page.settle();
       expect(page.document.body.classList.contains("overview-open")).toBe(true);
       expect(page.server.requests.some((r) => r.startsWith("GET /api/mindmaps/"))).toBe(false);
-      expect(lane(page, "blocked")).toEqual(["mm_two"]);
-      expect(lane(page, "working")).toEqual(["mm_one"]);
-      expect(page.document.querySelector(".lane-blocked")?.textContent).toContain("Needs a key");
+      expect(lane(page, "needs")).toEqual(["mm_two"]);
+      expect(lane(page, "running")).toEqual(["mm_one"]);
+      expect(page.document.querySelector(".lane-needs")?.textContent).toContain("Needs a key");
 
       page.click('.agent-card[data-session-id="mm_two"]');
       await page.settle();
@@ -2124,7 +2124,7 @@ describe("viewer page", () => {
           el.value = text;
           el.dispatchEvent(new page.window.Event("input", { bubbles: true }));
         };
-        const lane = () => page.document.querySelector(".lane-blocked")?.textContent;
+        const lane = () => page.document.querySelector(".lane-needs")?.textContent;
         return { page, two, tell, box, write, lane };
       }
 
@@ -2197,7 +2197,7 @@ describe("viewer page", () => {
         const later = Timestamp.parse(new Date(Date.now() + 5000).toISOString());
         page.emit({ type: "mindmap_updated", id: "mm_two", item: { ...listItem(two), ...items[1], updatedAt: later } });
         await page.settle();
-        expect(lane(page, "blocked")).toEqual(["mm_two", "mm_one"]);
+        expect(lane(page, "needs")).toEqual(["mm_two", "mm_one"]);
         const now = page.document.activeElement;
         if (!(now instanceof page.window.HTMLTextAreaElement)) throw new Error("focus left the answer box");
         expect([now.value, now.selectionStart, now.selectionEnd]).toEqual(["Postgres", 2, 4]);
@@ -2217,27 +2217,89 @@ describe("viewer page", () => {
       });
     });
 
-    it("joins two sessions changing the same file, wherever the list had them", async () => {
-      const docs = [plan("mm_one"), plan("mm_two"), plan("mm_three")];
-      const inWorktree = (id: string) => ({ repoPath: "/code/app", workspacePath: `/code/app/.worktrees/${id}` });
-      const items = docs.map((d) => listItem(d, { ...inWorktree(d.id), activeTask: "First", steps: boardSteps(d), changedPaths: d.id === "mm_two" ? ["src/b.ts"] : ["src/a.ts"] }));
-      const page = openViewer({ docs, items, hash: "#overview" });
-      await page.settle();
-      expect(lane(page, "working")).toEqual(["mm_one", "mm_three", "mm_two"]);
-      expect(page.document.querySelectorAll(".board-synapse").length).toBe(1);
-      expect(page.document.querySelector(".board-synapse")?.textContent).toContain("a.ts");
-    });
-
-    it("still warns about files shared with a session it isn't joined to", async () => {
+    it("names each two sessions that changed the same files once, and draws the first two", async () => {
       const docs = ["mm_a", "mm_b", "mm_c", "mm_d"].map((id) => plan(id));
       const paths: Record<string, string[]> = { mm_a: ["x.ts", "y.ts"], mm_b: ["x.ts"], mm_c: ["z.ts", "y.ts"], mm_d: ["z.ts"] };
       const items = docs.map((d) => listItem(d, { repoPath: "/code/app", workspacePath: `/code/app/.worktrees/${d.id}`, activeTask: "First", steps: boardSteps(d), changedPaths: paths[d.id] }));
       const page = openViewer({ docs, items, hash: "#overview" });
       await page.settle();
-      const warnings = (id: string) => [...page.document.querySelectorAll(`[data-session-id="${id}"].agent-card .overlap-line`)].filter((el) => !el.closest(".sr-only")).map((el) => el.textContent);
+      const conflicts = [...page.document.querySelectorAll(".board-conflict")];
+      expect(conflicts.map((el) => el.querySelector("code")?.textContent)).toEqual(["x.ts", "y.ts", "z.ts"]);
+      expect([...(conflicts[1]?.querySelectorAll("a") ?? [])].map((el) => el.getAttribute("href"))).toEqual(["#mm_a", "#mm_c"]);
       expect(page.document.querySelectorAll(".board-synapse").length).toBe(2);
-      expect(docs.map((d) => warnings(d.id).length)).toEqual([1, 0, 1, 0]);
-      expect(warnings("mm_a")[0]).toContain("1 file also changed in “Session mm_c”");
+    });
+
+    describe("finished work", () => {
+      async function finished(settle: number) {
+        const [one, two] = [plan("mm_one"), plan("mm_two")];
+        const items = [listItem(one, { totalTasks: 1, completedTasks: 1, ...(settle ? { handoff: { written: true, settle, notes: 0, first: "3 tests fail" } } : {}) }), listItem(two, { activeTask: "First" })];
+        const page = openViewer({ docs: [one, two], items, hash: "#overview" });
+        await page.settle();
+        return page;
+      }
+
+      it("waits to be checked, says what to settle first, and can be marked checked and put back", async () => {
+        const page = await finished(2);
+        expect(page.document.querySelector(".lane-needs h2")?.textContent).toBe("1 thing needs you");
+        expect(page.document.querySelector(".lane-needs")?.textContent).toContain("2 things to settle, first: 3 tests fail");
+        page.click('[data-board-checked="mm_one"]');
+        expect(lane(page, "needs")).toEqual([]);
+        expect(page.document.querySelector(".lane-needs h2")?.textContent).toBe("Nothing needs you right now");
+        expect(lane(page, "finished")).toEqual(["mm_one"]);
+        expect(page.row("mm_one")?.querySelector(".session-task.blocked")).toBeNull();
+        page.click(".toast button");
+        expect(lane(page, "needs")).toEqual(["mm_one"]);
+      });
+
+      it("stays after you've opened it only while there's something to settle", async () => {
+        for (const [settle, expected] of [[1, ["mm_one"]], [0, []]] as const) {
+          const page = await finished(settle);
+          page.click('[data-session-id="mm_one"].agent-card');
+          await page.settle();
+          page.click("#overview-btn");
+          await page.settle();
+          expect(lane(page, "needs")).toEqual([...expected]);
+        }
+      });
+    });
+
+    it("keeps a folded lane open through updates, and the arrow keys out of a closed one", async () => {
+      const [one, two] = [plan("mm_one"), plan("mm_two")];
+      const old = Timestamp.parse(new Date(Date.now() - 3 * 86_400_000).toISOString());
+      const items = [listItem(one, { activeTask: "First" }), listItem(two, { updatedAt: old })];
+      const page = openViewer({ docs: [one, two], items, hash: "#overview" });
+      await page.settle();
+      expect(lane(page, "resting")).toEqual(["mm_two"]);
+      const fold = () => {
+        const el = page.document.querySelector("details.lane-resting");
+        if (!(el instanceof page.window.HTMLDetailsElement)) throw new Error("no folded lane");
+        return el;
+      };
+      const focused = () => page.document.activeElement?.getAttribute("data-session-id");
+      const first = page.document.querySelector('[data-session-id="mm_one"].agent-card');
+      if (!(first instanceof page.window.HTMLElement)) throw new Error("no card");
+      first.focus();
+      page.press('[data-session-id="mm_one"].agent-card', "ArrowDown");
+      expect(focused()).toBe("mm_one");
+
+      fold().open = true;
+      fold().dispatchEvent(new page.window.Event("toggle"));
+      page.emit({ type: "mindmap_updated", id: "mm_one", item: listItem(one, { activeTask: "Second" }) });
+      await page.settle();
+      expect(fold().open).toBe(true);
+      page.press('[data-session-id="mm_one"].agent-card', "ArrowDown");
+      expect(focused()).toBe("mm_two");
+    });
+
+    it("copies the start of a reply when no agent is waiting for an answer", async () => {
+      const one = plan("mm_one");
+      const page = openViewer({ docs: [one], items: [listItem(one, { blockedTasks: 1, blockedTask: "First", blockedNote: "Needs a key" })], hash: "#overview" });
+      let copied = "";
+      Object.defineProperty(page.window.navigator, "clipboard", { value: { writeText: async (value: string) => void (copied = value) }, configurable: true });
+      await page.settle();
+      page.click('[data-board-reply-copy="mm_one"]');
+      await page.settle();
+      expect(copied).toContain("> Needs a key");
     });
 
     it("counts a session's other blocked tasks, and says how long a working agent has been quiet", async () => {
@@ -2246,12 +2308,12 @@ describe("viewer page", () => {
       const items = [listItem(one, { activeTask: "First", updatedAt: quietSince }), listItem(two, { blockedTasks: 3, blockedTask: "Second" })];
       const page = openViewer({ docs: [one, two], items, hash: "#overview" });
       await page.settle();
-      expect(page.document.querySelector(".lane-blocked .agent-more")?.textContent).toBe("+2 more");
-      expect(page.document.querySelector(".lane-working .agent-stalled")?.textContent).toContain("Quiet for 45m");
+      expect(page.document.querySelector(".lane-needs .agent-more")?.textContent).toBe("+2 more");
+      expect(page.document.querySelector(".lane-running .agent-stalled")?.textContent).toContain("Quiet for 45m");
       expect(page.document.querySelectorAll(".agent-stalled").length).toBe(1);
     });
 
-    it("filters by repository and by what needs you, and remembers it", async () => {
+    it("filters by repository, and remembers it", async () => {
       const [one, two, three] = [plan("mm_one"), plan("mm_two"), plan("mm_three")];
       const items = [
         listItem(one, { ...inRepo("app"), activeTask: "First" }),
@@ -2262,28 +2324,13 @@ describe("viewer page", () => {
       await page.settle();
       const shown = () => [...page.document.querySelectorAll(".agent-card")].map((el) => el.getAttribute("data-session-id")).sort();
       expect(shown()).toEqual(["mm_one", "mm_three", "mm_two"]);
-      expect(page.document.querySelector("[data-overview-needs-me]")?.textContent).toBe("Blocked or unseen (1)");
 
       const picker = page.document.querySelector("[data-overview-repo]");
       if (!(picker instanceof page.window.HTMLSelectElement)) throw new Error("no repository picker");
       picker.value = "repo:/code/app";
       picker.dispatchEvent(new page.window.Event("change", { bubbles: true }));
       expect(shown()).toEqual(["mm_one", "mm_two"]);
-      expect(page.document.querySelector(".overview-shown")?.textContent).toBe("2 of 3 sessions");
-
-      page.click("[data-overview-needs-me]");
-      expect(shown()).toEqual(["mm_two"]);
-      expect(page.window.localStorage.getItem("synapse.overviewFilter")).toBe(JSON.stringify({ repo: "/code/app", needsMe: true }));
-    });
-
-    it("says when nothing needs you, and shows everything again", async () => {
-      const page = openViewer({ docs: [plan("mm_one")], items: [listItem(plan("mm_one"), { activeTask: "First" })], hash: "#overview" });
-      await page.settle();
-      page.click("[data-overview-needs-me]");
-      expect(page.document.querySelector(".overview-empty")?.textContent).toContain("Nothing needs you right now.");
-      page.click("[data-overview-all]");
-      expect(page.document.querySelectorAll(".agent-card").length).toBe(1);
-      expect(page.document.querySelector("[data-overview-needs-me]")?.getAttribute("aria-pressed")).toBe("false");
+      expect(page.window.localStorage.getItem("synapse.overviewFilter")).toBe(JSON.stringify({ repo: "/code/app" }));
     });
 
     it("toggles with its button and the o key, and comes back to the session that was open", async () => {
@@ -2356,7 +2403,7 @@ describe("viewer page", () => {
       page.emit({ type: "mindmap_updated", id: "mm_new", item: listItem(doc, { activeTask: "First" }) });
       await page.settle();
       expect(page.window.location.hash).toBe("#overview");
-      expect(lane(page, "working")).toEqual(["mm_new"]);
+      expect(lane(page, "running")).toEqual(["mm_new"]);
     });
   });
 
@@ -2519,12 +2566,11 @@ describe("viewer page", () => {
       const later = (ms: number) => Timestamp.parse(new Date(Date.parse(one.updatedAt) + ms).toISOString());
       page.emit({ type: "mindmap_updated", id: "mm_one", item: listItem({ ...one, updatedAt: later(1000) }, { blockedTasks: 1, blockedTask: "Get a key" }) });
       await page.settle();
-      expect(page.document.querySelector(".lane-blocked")?.textContent).toContain("Session mm_one");
+      expect(page.document.querySelector(".lane-needs")?.textContent).toContain("Session mm_one");
       expect(focused()).toBe("card:mm_one");
       expect(page.document.querySelector('[data-peek="mm_one"]')?.getAttribute("aria-expanded")).toBe("true");
-      await key("ArrowDown"); // from its new place, at the top of that lane
+      await key("ArrowUp"); // from its new place, under the one that has waited longer
       expect(title()).toBe("Session mm_three");
-      await key("ArrowUp");
       await key("ArrowRight");
       expect(title()).toBe("Session mm_two");
 
@@ -2843,12 +2889,12 @@ describe("viewer page", () => {
       expect(note()).toBeNull();
     });
 
-    it("warns on the overview cards, and stops when the other session is deleted", async () => {
+    it("warns on the overview, and stops when the other session is deleted", async () => {
       const { one, two, mine, theirs } = twoSessions();
       const page = openViewer({ docs: [one, two], items: [mine, theirs(["src/a.ts"])], hash: "#overview" });
       await page.settle();
-      const line = () => page.document.querySelector('.agent-card[data-session-id="mm_one"] .overlap-line');
-      expect(line()?.textContent).toBe("⚠ 1 file also changed in “Speed up <search>”");
+      const line = () => page.document.querySelector(".board-conflict");
+      expect(line()?.textContent).toContain("Changed by Session mm_one and by Speed up <search>.");
 
       page.emit({ type: "mindmap_deleted", id: "mm_two" });
       expect(line()).toBeNull();

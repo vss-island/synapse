@@ -66,7 +66,7 @@ const cardOf = (id: string) => board.querySelector<HTMLElement>(`.agent-card[dat
 
 function boardCards(): BoardCards {
   // Every lane, though an empty one isn't drawn, so a lane keeps its place when another empties.
-  return LANES.map((lane) => [...board.querySelectorAll<HTMLElement>(`.lane-${lane} .agent-card`)].flatMap((card) => card.dataset.sessionId ?? []));
+  return LANES.map((lane) => [...board.querySelectorAll<HTMLElement>(`.lane-${lane} .agent-card`)].flatMap((card) => (card.closest("details:not([open])") ? [] : (card.dataset.sessionId ?? []))));
 }
 
 /** Point out the peeked card. The board is redrawn often, so this runs after every redraw. */

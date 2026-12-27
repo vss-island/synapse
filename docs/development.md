@@ -42,7 +42,7 @@ src/
     schema.ts      zod schemas: the source of the data model's types and boundary checks
     node.ts        Creating and attaching nodes
     printable-path.ts  A file path made safe to write into text: control characters escaped
-    board-steps.ts  The steps of a session that the overview board draws
+    board-steps.ts  The steps around the one a session is at, for the session list
     handoff.ts     What a finished session leaves for you, from the agent's handoff or its notes; used by the browser
     file-touch.ts  Recording file touches on nodes, and which node they attach to
     file-stats.ts  Merging and aggregating file touches, and auto-detection; no deps, used by the browser
@@ -64,8 +64,8 @@ viewer/
   sidebar.ts       The Inspector, Changes and Activity tabs
   sessions.ts      The session list, and opening sessions
   overview.ts      The overview board of every session
-  board-draw.ts    Drawing one session's row on it, its question and the synapse to another session
-  board-cells.ts   Which steps fit in a row, and which rows go side by side (pure, unit-tested)
+  board-draw.ts    Drawing a question on it, and the synapse between two sessions that changed the same files
+  checked-store.ts The finished sessions you've marked checked, in local storage
   handoff.ts       The page a finished session opens on
   handoff-prompt.ts  The prompts it copies for another agent (pure, unit-tested)
   peek.ts          The panel that shows where a session on the overview stands, without opening it
@@ -95,7 +95,7 @@ viewer/
   session-groups.ts  Grouping the session list by repository (pure, unit-tested)
   pins.ts          Pinned sessions: their order and group (pure, unit-tested)
   pin-store.ts     Remembering the pinned sessions in the browser
-  agent-lanes.ts   The overview's lanes, and which live changes to announce (pure, unit-tested)
+  agent-lanes.ts   What on the overview needs you and in what order, and which live changes to announce (pure, unit-tested)
   overlaps.ts      Which sessions changed the same files (pure, unit-tested)
   overlap-view.ts  The warnings that two sessions changed a file
   seen.ts          What changed since you last looked at a session (pure, unit-tested)

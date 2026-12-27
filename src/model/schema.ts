@@ -282,7 +282,7 @@ export type QuestionState = "open" | "sent" | "delivered" | "missed";
 /** What the viewer's pages are told about a question, by node ID. */
 export type QuestionViews = Record<string, { id: string; text: string; state: QuestionState; previous?: string }>;
 
-/** One step of a session's plan, as the overview board draws it. */
+/** One step of a session's plan, as the session list has it. */
 export interface BoardStep {
   id: NodeId;
   label: string;
@@ -305,6 +305,8 @@ export interface HandoffCounts {
   written: boolean;
   settle: number;
   notes: number;
+  /** The first of those to settle, cut to a bounded length. */
+  first?: string;
 }
 
 /** Summary of a stored mindmap, as listed by the store and the viewer's session list. */
@@ -326,7 +328,7 @@ export interface MindmapListItem {
   blockedTask?: string;
   /** That blocked task's notes, usually why it's blocked: whole, up to the longest question a tool takes. */
   blockedNote?: string;
-  /** The steps the overview board draws. Not for a session without tasks. */
+  /** The steps around the current one. Not for a session without tasks. */
   steps?: BoardSteps;
   /** Only for a finished session that left something to look at. */
   handoff?: HandoffCounts;

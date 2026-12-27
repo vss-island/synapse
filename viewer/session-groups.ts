@@ -19,7 +19,7 @@ export interface SessionGroup {
 const lastSegment = (filePath: string): string => filePath.split(/[\\/]/).filter(Boolean).pop() ?? filePath;
 
 /** Groups in order of their most recently updated session (the list arrives newest first). */
-export function groupSessions(items: MindmapListItem[]): SessionGroup[] {
+export function groupSessions(items: readonly MindmapListItem[]): SessionGroup[] {
   const groups = new Map<string, SessionGroup>();
   const archived: SessionGroup = { key: ARCHIVED_GROUP, name: "Archived", hint: "Archived sessions", items: [] };
   for (const s of items) {
