@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { MindmapId, type MindmapListItem } from "../src/model/schema.js";
-import { findOverlaps, overlapText } from "../viewer/overlaps.js";
+import { findOverlaps, overlapPairs, overlapText } from "../viewer/overlaps.js";
 
 const NOW = Date.parse("2026-01-02T00:00:00.000Z");
 
@@ -16,6 +16,14 @@ const main = { workspacePath: "/code/app" };
 /** Each session's overlaps as `{ session: { other: files } }`. */
 const found = (...items: MindmapListItem[]) =>
   Object.fromEntries([...findOverlaps(items, NOW)].map(([id, overlaps]) => [id, Object.fromEntries(overlaps.map((o) => [o.other.id, o.files]))]));
+
+describe("overlapPairs", () => {
+  it("gives each two sessions once, whichever of them is asked first", () => {
+    const items = [session("a", { changedPaths: ["x.ts", "y.ts"] }), session("b", { changedPaths: ["x.ts"] }), session("c", { changedPaths: ["y.ts"] })];
+    const pairs = overlapPairs(items, findOverlaps(items, NOW)).map(({ a, b, files }) => [a.title, b.title, files]);
+    expect(pairs).toEqual([["a", "b", ["x.ts"]], ["a", "c", ["y.ts"]]]);
+  });
+});
 
 describe("findOverlaps", () => {
   it("tells both sessions which files the other changed too", () => {

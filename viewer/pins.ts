@@ -1,5 +1,5 @@
 /**
- * Pinned sessions: kept at the top of the list and first in their overview lane, in the order they
+ * Pinned sessions: kept at the top of the list and first of their kind on the overview, in the order they
  * were pinned, so updates elsewhere don't move them. Archived sessions keep their pin, so restoring
  * one (or undoing an archive) puts it back where it was, but aren't treated as pinned until then.
  * Pure, so it is unit-tested without a DOM; the browser's storage is in pin-store.ts.

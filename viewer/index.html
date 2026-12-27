@@ -1425,6 +1425,7 @@
   .handoff-button.quiet { background: none; color: var(--muted); padding-block: 3px; }
   .handoff-button.quiet:hover { color: var(--text); text-decoration: underline; }
   .handoff-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .handoff-top-actions { display: flex; gap: 8px; flex-shrink: 0; }
   .handoff-map { flex-shrink: 0; background: var(--panel); }
   .handoff-panel { padding: 18px 20px; border-radius: 16px; background: var(--panel); }
   .handoff-panel ol { counter-reset: file; gap: 14px; }
@@ -1477,55 +1478,52 @@
     border-radius: 6px;
     padding: 3px 6px;
   }
-  .overview-needs-me[aria-pressed="true"] {
-    color: var(--blue);
-    border-color: color-mix(in srgb, var(--blue) 45%, var(--border));
-    background: color-mix(in srgb, var(--blue) 10%, var(--panel));
-  }
-  .overview-empty .link-button {
-    padding: 0;
-    border: none;
-    background: none;
-    font: inherit;
-    color: var(--blue);
-    cursor: pointer;
-    text-decoration: underline;
-  }
-
-  .overview-lane { --c: var(--muted); margin-bottom: 18px; }
-  .lane-blocked { --c: var(--hot-text); }
-  .overview-lane h2 { display: flex; gap: 8px; align-items: baseline; margin: 0 12px 4px; font-size: 13px; font-weight: 600; color: var(--c); }
+  .board-columns { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .overview-lane { margin-bottom: 24px; }
+  .overview-lane h2, .overview-lane summary { margin: 0 0 10px 6px; font-size: 19px; font-weight: 700; }
+  .overview-lane summary { width: fit-content; margin-bottom: 8px; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
   .overview-count { font-weight: 400; }
   .overview-empty { color: var(--muted); font-size: 13px; padding: 24px; text-align: center; }
 
-  .agent-card {
-    display: flex;
-    align-items: flex-start;
-    gap: 20px;
-    height: 100%;
-    padding: 0 12px;
-    border-radius: 24px;
-    color: inherit;
-    text-decoration: none;
-  }
-  .agent-card:hover { background: color-mix(in srgb, var(--panel) 45%, transparent); }
-  .agent-card:hover .n-outline, .agent-card:hover .n-bud { fill: transparent; }
+  .agent-card { display: block; border-radius: 16px; color: inherit; text-decoration: none; }
   .agent-card:focus-visible { outline: 3px solid var(--blue); outline-offset: -3px; }
-  .agent-info { width: 236px; flex-shrink: 0; align-self: center; }
-  .agent-steps { flex-shrink: 0; }
-  .agent-steps svg { display: block; overflow: visible; }
+  .lane-needs > .board-row { margin-bottom: 10px; border-radius: 16px; background: var(--panel); }
+  .board-row { display: flex; align-items: center; padding-right: 8px; }
+  .board-row .agent-card { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 14px 8px 14px 16px; }
+  .board-row .mini-cell { width: 46px; height: 46px; }
+  .board-row:hover { background: color-mix(in srgb, var(--control) 45%, var(--panel)); }
+  .board-said { flex: 1; min-width: 0; }
+  .board-actions { display: flex; flex-direction: column; align-items: stretch; gap: 4px; flex-shrink: 0; margin-left: 8px; }
+  .handoff-button.primary { background: var(--blue); color: var(--on-blue); }
+  .handoff-button.primary:hover { background: var(--blue-hover); }
+  .board-list { border-radius: 16px; background: var(--panel); overflow: hidden; }
+  .board-list > * + * { border-top: 1px solid var(--border-soft); }
+  .board-quiet .agent-card { padding-block: 10px; }
+  .board-quiet .mini-cell { width: 38px; height: 38px; }
+  .board-quiet .agent-title { font-size: 14px; }
+  .board-quiet .agent-name { -webkit-line-clamp: 1; overflow-wrap: normal; word-break: break-all; }
+  .board-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .board-line > :first-child { min-width: 0; }
+  .board-line > :not(:first-child) { flex-shrink: 0; }
+  .board-when { font-size: 12px; color: var(--muted); }
+  .board-asks .agent-card svg { display: block; }
+  .board-conflict { padding: 14px 18px; font-size: 13px; }
+  .board-conflict code { font-weight: 600; overflow-wrap: anywhere; }
+  .board-conflict p { margin-top: 4px; line-height: 1.5; color: var(--muted); }
+  .board-conflict a { color: var(--text); font-weight: 600; }
+  .board-synapse { display: block; width: 100%; max-width: 360px; margin: 4px auto 0; }
 
   .agent-title { display: flex; align-items: flex-start; gap: 7px; font-size: 15px; font-weight: 600; line-height: 1.3; }
   .agent-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
-  .finished .agent-title { color: var(--text-2); font-size: 14px; }
-  .agent-meta, .agent-last { margin-top: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .agent-waiting { margin-top: 3px; font-size: 13px; font-weight: 600; color: var(--hot-text); }
+  .agent-meta { margin-top: 2px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .agent-meta.wraps { white-space: normal; }
+  .agent-waiting, .agent-left { margin-top: 3px; font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+  .agent-waiting { font-weight: 600; color: var(--hot-text); white-space: pre-line; }
   .agent-more { font-weight: 400; white-space: nowrap; }
-  .agent-stalled { margin-top: 2px; font-size: 12px; color: color-mix(in srgb, var(--c-fix) var(--tone-text), var(--text)); }
+  .agent-stalled { font-size: 12px; font-weight: 600; color: var(--hot-text); }
 
-  /* Over the drawing, in the same place: the answer box, and the synapse to the row below. Clicks go through to the link. */
-  .agent-over { position: absolute; top: 0; left: 268px; width: 0; pointer-events: none; }
-  .board-synapse { position: absolute; top: 0; left: 0; width: 1px; height: 1px; overflow: visible; }
+  /* Over a question's cell: its answer box. Clicks beside it go through to the link. */
+  .agent-over { position: absolute; top: 0; left: 0; width: 0; pointer-events: none; }
   .board-answer { position: absolute; display: flex; gap: 8px; pointer-events: auto; }
   .board-answer textarea {
     flex: 1;
@@ -1545,26 +1543,18 @@
   .board-answer button:hover { background: #4a1209; }
   .board-answer button:disabled { opacity: 1; background: color-mix(in srgb, var(--on-hot) 45%, var(--hot)); }
   .board-answer :focus-visible { outline: 3px solid var(--on-hot); outline-offset: 1px; }
-  .question-text { fill: var(--on-hot); font-size: 15px; font-weight: 700; }
+  .question-text { fill: var(--on-hot); font-size: 17px; font-weight: 700; }
   .question-task { fill: var(--on-hot); font-size: 12.5px; }
-  .board-steps .run-count { font-size: 19px; fill: var(--k); }
   .hot .question-text, .hot .question-task { stroke: none; }
 
   /* Read by screen readers, not drawn. */
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-  /* As in overview.ts, which measures the board to decide how many steps fit. */
-  .overview.stacked .agent-card { flex-direction: column; gap: 4px; padding: 10px 12px; height: auto; }
-  .overview.stacked .agent-info { width: 100%; align-self: auto; }
-  .overview.stacked .agent-over { top: auto; bottom: 10px; left: 12px; }
-
   /* Peek: a card's button, and the panel it opens over the right of the board. */
   .agent-card-wrap { position: relative; }
-  .agent-card-wrap.peeked .agent-card { background: var(--panel); }
+  .agent-card-wrap.peeked.board-row { background: var(--blue-m); }
   .peek-btn {
-    position: absolute;
-    top: 6px;
-    right: 6px;
+    flex-shrink: 0;
     width: 26px;
     height: 24px;
     display: grid;
@@ -1575,7 +1565,9 @@
     background: var(--panel);
     color: var(--muted);
     opacity: 0;
+    margin-left: 6px;
   }
+  .board-asks .peek-btn { position: absolute; top: 48px; right: 30px; }
   .peek-btn:hover { background: var(--control-hover); color: var(--text); }
   .agent-card-wrap:hover .peek-btn, .agent-card-wrap:focus-within .peek-btn, .agent-card-wrap.peeked .peek-btn { opacity: 1; }
   @media (hover: none) {
@@ -1933,6 +1925,11 @@
   /* Neutral, so the concept colors only ever mean a concept. */
   .tone-root, .tone-plan, .tone-task, .tone-code, .tone-note, .tone-file { --c: var(--muted); }
 
+  @media (max-width: 560px) {
+    .lane-needs > .board-row { flex-wrap: wrap; }
+    .lane-needs > .board-row .agent-card { flex-basis: calc(100% - 46px); }
+    .board-actions { order: 1; flex-direction: row; flex-basis: calc(100% - 74px); margin: 0 0 12px 74px; }
+  }
   /* ── Narrower screens ── */
   /* The header shortens its labels so the session name stays readable. */
 

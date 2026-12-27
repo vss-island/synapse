@@ -531,7 +531,7 @@ describe("MCP tools integration", () => {
     assert.match(await fails("write_handoff", { ...base, ...handoff, toSettle: [{ text: "?", nodeId: "toString" }] }), /not found/);
     assert.match(await fails("write_handoff", { ...base, outcome: "Done", toSettle: [] }), /Invalid input/);
     const listed = (await store.list()).mindmaps.find((m) => m.id === created.mindmapId);
-    assert.deepEqual(listed?.handoff, { written: true, settle: 1, notes: 0 });
+    assert.deepEqual(listed?.handoff, { written: true, settle: 1, notes: 0, first: "3 tests fail" });
   });
 
   it("names every render format in render_mindmap's description, which is all an agent sees", () => {

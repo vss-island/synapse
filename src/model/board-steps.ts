@@ -1,9 +1,9 @@
-/** The part of a session's plan the overview board draws: where the agent is, and the steps around it. Pure. */
+/** The part of a session's plan the session list carries: where the agent is, and the steps around it. Pure. */
 
 import { isTask } from "./kinds.js";
 import type { BoardSteps, MindmapDocument, MindmapNode, TaskNode } from "./schema.js";
 
-/** About how many steps the board draws for one session; the rest are counted. */
+/** About how many steps are listed for one session; the rest are counted. */
 export const MAX_BOARD_STEPS = 4;
 const MAX_LABEL = 120;
 

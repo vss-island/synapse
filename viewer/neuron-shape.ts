@@ -76,7 +76,8 @@ export function stretchedCellSvg(seed: string, w: number, h: number): string {
     const wobble = 1 + 0.018 * Math.sin(3 * t + phase);
     return { x: a * bow(Math.cos(t)) * wobble, y: b * bow(Math.sin(t)) * (1 + 0.03 * Math.sin(5 * t + phase)) };
   });
-  const corners = [[-a + 22, -b + 12, 232], [a - 30, -b + 12, 306], [a - 14, b - 18, 38]] as const;
+  // Rooted just inside its rounded corners, however wide it is.
+  const corners = [[-0.84 * a, -0.84 * b, 240], [0.84 * a, -0.84 * b, 300], [0.86 * a, 0.84 * b, 55]] as const;
   const tree = corners.map(([x, y, angle]) => dendrite(x, y, rad(angle), 26, 13, 3, rnd)).join("");
   return `<g class="n-dendrites">${tree}</g><path class="n-membrane" d="${closed(points)}"/>`;
 }

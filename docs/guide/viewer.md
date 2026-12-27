@@ -20,22 +20,34 @@ The viewer is a local web page that draws every mindmap in your data directory. 
 
 ## Overview
 
-Click **Overview** above the session list, or the logo, or press <kbd>o</kbd>, to see every session's agent at once instead of one map. Each session is a row of cells: its steps from left to right, with the current one the largest and brightest. Steps that don't fit are counted, for example **9 Earlier steps** and **+4 Later steps**. Finished sessions are grey. Sessions that aren't archived are sorted into four lanes, one under the other, and a lane with no sessions isn't shown:
+Click **Overview** above the session list, or the logo, or press <kbd>o</kbd>, to see every session at once instead of one map. The board starts with what needs you, and keeps the agents that are fine to a couple of lines each:
 
-| Lane | Sessions |
+| Part of the board | Sessions |
 |---|---|
-| **Needs you** | With a blocked task. Its cell stretches to show the task and the start of its notes, which usually say why, and the answer box if an agent is waiting |
-| **Working** | With a task in progress that changed in the last day |
-| **Waiting** | With nothing in progress yet, or an active task that hasn't changed for a day |
-| **Done** | With every task completed |
+| **N things need you** | With a blocked step, or finished and not checked yet |
+| **N running without you** | With a step in progress that changed in the last day, or between two steps for less than 30 minutes |
+| **N possible conflicts** | Each two sessions that [changed the same file](#when-two-sessions-change-the-same-file) |
+| **Not started or paused** | Everything else that isn't finished. Folded: click it to see them |
+| **Finished and checked** | Finished work that's done with. Folded too |
 
-![Overview board: a waiting agent's question with an answer box, and two sessions joined by a file they both changed](../screenshots/overview-board.png)
+Archived sessions aren't on the board, and a part with no sessions isn't shown.
 
-Beside its steps, each row names the session and shows its progress, when it last changed, its repository and worktree, its file count, and its latest activity. With several blocked tasks, the row shows the latest and counts the rest, for example **+1 more**. A session in the **Working** lane that hasn't changed for 30 minutes says how long, for example **⏸ Quiet for 45m**: its agent may be on a long step, or may have stopped. File edits that the [workspace watcher](./how-it-works#git-sync-and-the-workspace-watcher) picks up count as changes too. A green dot marks a session updated in the last 2 minutes. Lanes keep their sessions newest first and update live. Click a row to open its session; <kbd>⌘</kbd>-click (<kbd>Ctrl</kbd>-click on Windows and Linux) opens it in a new tab. Press <kbd>o</kbd> or click **Overview** again to go back to the session you had open, or use the browser's Back button.
+![Overview board: a waiting agent's question with an answer box, finished work to check, and beside them the running agents and a possible conflict](../screenshots/overview-board.png)
 
-When an agent is [waiting for your answer](#answering-a-waiting-agent), you can answer it from the board: type in the coral cell and click **Send**, or press <kbd>Enter</kbd>. <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. The cell then says whether the agent collected your answer. If no agent is waiting any more, the cell says so and has no box.
+What needs you comes in this order:
 
-Above the lanes, **Repository** shows one repository's sessions, and **Blocked or unseen** shows only the sessions waiting on you: those with a blocked task, and finished ones you haven't opened since they finished. The button counts them, for example **Blocked or unseen (2)**. The viewer remembers both filters. When nothing matches, **Show every session** clears them.
+1. **Questions an agent is waiting on.** The whole question is in a coral cell, with the box to [answer](#answering-a-waiting-agent) it: type and click **Send**, or press <kbd>Enter</kbd>. <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. The cell then says whether the agent collected your answer.
+2. **Other blocked steps**, with the agent's notes on why. No agent is waiting for an answer on the board, so reply in its chat: **Copy a reply** puts the start of one on your clipboard, naming the session and quoting the notes, for you to finish. With several blocked steps, the row shows the latest and counts the rest, for example **+1 more**.
+3. **Finished work with something to settle**, starting with the first point of the agent's [handoff](#handoff). **Check it** opens the handoff. The session stays here, even after you've opened it, until you click **Mark checked** on its row or its handoff.
+4. **Other finished work** you haven't opened since it finished. Opening it is enough to check it, and so is **Mark checked**. Work you never open leaves by itself after 7 days.
+
+Blocked steps come longest waiting first, and finished work latest first. A checked session that changes comes back. The viewer remembers what you've checked in your browser.
+
+A running session shows its current step, its progress as beads, and when it last changed. One that hasn't changed for 30 minutes says how long, for example **Quiet for 45m**: its agent may be on a long step, or may have stopped. File edits that the [workspace watcher](./how-it-works#git-sync-and-the-workspace-watcher) picks up count as changes too. A green dot marks a session updated in the last 2 minutes. Hover over a row for its progress in numbers, its repository and its worktree.
+
+Click a row to open its session; <kbd>⌘</kbd>-click (<kbd>Ctrl</kbd>-click on Windows and Linux) opens it in a new tab. Press <kbd>o</kbd> or click **Overview** again to go back to the session you had open, or use the browser's Back button.
+
+With sessions from more than one repository, **Repository** at the top shows only one repository's sessions. The viewer remembers your choice.
 
 The overview has its own link, `http://localhost:4040/#overview`, so you can keep it open in a window of its own while your agents work.
 
@@ -45,7 +57,7 @@ To see where a session stands without opening it, focus its row and press <kbd>S
 
 ![Overview with the Peek panel open on a session](../screenshots/overview-peek.png)
 
-While it's open, the arrow keys move to another session and the panel follows: <kbd>↑</kbd> and <kbd>↓</kbd> go through the whole board, <kbd>←</kbd> and <kbd>→</kbd> jump to the previous or next lane. The arrow keys move between focused rows with the panel closed too. <kbd>Enter</kbd> opens the session, and <kbd>Space</kbd>, <kbd>Esc</kbd> or **✕** closes the panel. <kbd>Tab</kbd> moves from the peeked row into the panel, <kbd>Shift</kbd>+<kbd>Tab</kbd> goes back, and tabbing past the panel's last button carries on along the board. Screen readers hear which session is being peeked at. Clicking another row opens its session. Peeking doesn't count as seeing: the session keeps its [blue dot](#what-changed-since-you-last-looked).
+While it's open, the arrow keys move to another session and the panel follows: <kbd>↑</kbd> and <kbd>↓</kbd> go through the whole board, <kbd>←</kbd> and <kbd>→</kbd> jump to the previous or next part of the board. Folded sessions are skipped. The arrow keys move between focused rows with the panel closed too. <kbd>Enter</kbd> opens the session, and <kbd>Space</kbd>, <kbd>Esc</kbd> or **✕** closes the panel. <kbd>Tab</kbd> moves from the peeked row into the panel, <kbd>Shift</kbd>+<kbd>Tab</kbd> goes back, and tabbing past the panel's last button carries on along the board. Screen readers hear which session is being peeked at. Clicking another row opens its session. Peeking doesn't count as seeing: the session keeps its [blue dot](#what-changed-since-you-last-looked).
 
 ### When a session needs you
 
@@ -60,8 +72,8 @@ You don't have to watch the overview to notice a stuck agent:
 
 Agents working on one repository at once, usually each in its own worktree, can be heading for a merge conflict. The viewer warns you when two sessions have changed the same file:
 
-- On the overview, two sessions in the same lane that changed the same file are put one under the other, joined by a coral synapse that names the file. Each session is joined to one other at most, and sessions waiting on you aren't joined.
-- For anything a synapse doesn't show, the session's row on the overview says, as its row in the session list always does, for example, **⚠ 2 files also changed in “Speed up search”**. Hover over it for the file names.
+- The overview lists each two such sessions under **possible conflicts**, with the file and a link to each session. The first two are also drawn as cells joined by a coral synapse. Hover over one for all the file names.
+- A session's row in the session list says, for example, **⚠ 2 files also changed in “Speed up search”**. Hover over it for the file names.
 - In the [Changes tab](#changes-tab), each such file says **⚠ Also changed in** with a link to each other session.
 
 It means only that both sessions changed the file, not that their changes conflict. It doesn't move a session into **Needs you**, and there's no notification.
@@ -80,7 +92,7 @@ Each mindmap is a session. Sessions are grouped by repository, so a repository a
 The file count is the files an agent logged, followed by the ones found only by the workspace watcher or a git sync, for example `6 files · 240 auto`. Rows also show what needs your attention: a session with a blocked task has a coral neuron and says **Needs you** with the task, and a session with every task completed is grey. An active task that hasn't changed for a day is dimmed, because the session has probably been abandoned.
 
 - **Groups**: click a group name to collapse or expand it. The viewer remembers which groups you collapsed.
-- **Pin**: hover over a session and click **Pin** to keep it at the top of the list, however recently the others were updated. Pinned sessions are listed in a **Pinned** group, in the order you pinned them, instead of in their repository's group, and each row names its repository. They also come first in the **Recent** list, and first in their lane on the overview. Where there is no **Pinned** heading, a small pin marks them. Filter results stay newest first. **Unpin** puts a session back. **Archive N done** on a repository group leaves pinned sessions alone. An archived session leaves the **Pinned** group but keeps its pin, so **Undo** or **Restore** puts it back in its old place; deleting a session drops its pin. Pins are remembered in this browser.
+- **Pin**: hover over a session and click **Pin** to keep it at the top of the list, however recently the others were updated. Pinned sessions are listed in a **Pinned** group, in the order you pinned them, instead of in their repository's group, and each row names its repository. They also come first in the **Recent** list, and first among sessions of their kind on the overview. Where there is no **Pinned** heading, a small pin marks them. Filter results stay newest first. **Unpin** puts a session back. **Archive N done** on a repository group leaves pinned sessions alone. An archived session leaves the **Pinned** group but keeps its pin, so **Undo** or **Restore** puts it back in its old place; deleting a session drops its pin. Pins are remembered in this browser.
 - **Recent**: click **Recent** beside the filter to see every session in one list, newest first after any pinned ones, whichever repository it's from. Each row then names its repository as well. The viewer remembers this setting.
 - **Archive**: hover over a session and click **Archive** to take it out of the list. A message offers **Undo**. If it was the open session, the next one in the list opens. Archiving hides a finished session without deleting it, and the agent can keep writing to it.
 - **Archive completed**: hover over a group name and click **Archive N done** to archive every finished session in the group at once. **Undo** brings them all back. Lists without groups don't have this button.
@@ -184,7 +196,7 @@ Everything on the page is what the agent said. Synapse doesn't run the tests or 
 
 Agents write the handoff with [`write_handoff`](../reference/tools#write-handoff). Agents whose rules you pasted earlier need the [updated instructions](./agent-instructions). Without a handoff, the page is put together from the map and says so: the risks to settle, the decisions, the notes on steps, and the three files with the most changes.
 
-**See the map** goes to the map, and **Handoff** beside the view buttons comes back. When a session finishes while you're watching its map, you stay on the map. If the agent starts working again, the page gives way to the map. In the session list and on the overview, a finished session's row says, for example, **2 things to settle**, in coral if the agent put them in a handoff. It says so until you archive the session.
+**See the map** goes to the map, and **Handoff** beside the view buttons comes back. When a session finishes while you're watching its map, you stay on the map. If the agent starts working again, the page gives way to the map. In the session list and on the overview, a finished session's row says, for example, **2 things to settle**, in coral if the agent put them in a handoff and you haven't marked the session checked. **Mark checked**, beside **See the map**, takes it off [what needs you](#overview); click it again to put it back.
 
 ## Minimap
 

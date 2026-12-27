@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { handoffCounts, handoffOf } from "../src/model/handoff.js";
 import { NodeId, ROOT_ID, Timestamp, type FileTouch, type Handoff } from "../src/model/schema.js";
-import { changePrompt, settlePrompt } from "../viewer/handoff-prompt.js";
+import { blockedReply, changePrompt, settlePrompt } from "../viewer/handoff-prompt.js";
 import { recordActivity } from "../src/store.js";
 import { addChild, emptyDoc } from "./fixtures.js";
 
@@ -76,14 +76,26 @@ describe("handoffOf", () => {
   });
 
   it("counts what's left for the session list", () => {
-    expect(handoffCounts(finished())).toEqual({ written: false, settle: 1, notes: 1 });
-    expect(handoffCounts({ ...finished(), handoff: written })).toEqual({ written: true, settle: 2, notes: 3 });
+    expect(handoffCounts(finished())).toEqual({ written: false, settle: 1, notes: 1, first: handoffOf(finished()).settle[0]?.text });
+    expect(handoffCounts({ ...finished(), handoff: written })).toEqual({ written: true, settle: 2, notes: 3, first: written.toSettle[0]?.text });
+    const long = handoffCounts({ ...finished(), handoff: { ...written, toSettle: [{ text: "x".repeat(1000) }] } });
+    expect(long?.first?.length).toBe(240);
     expect(handoffCounts({ ...finished(), handoff: { ...written, toSettle: [] } })).toBeUndefined();
     expect(handoffCounts(emptyDoc())).toBeUndefined();
   });
 });
 
 describe("handoff prompts", () => {
+  it("start a reply to a blocked agent, quoting what it asked", () => {
+    const { id, title, createdAt, updatedAt } = emptyDoc();
+    const item = { id, title, createdAt, updatedAt, nodeCount: 1, completedTasks: 0, totalTasks: 1, blockedTasks: 1, fileCount: 0, loggedFileCount: 0, searchText: "" };
+    const reply = blockedReply({ ...item, blockedTask: "Add the token", blockedNote: "I need a token.\nI can't make one." });
+    expect(reply).toContain('You marked the step "Add the token" as blocked:');
+    expect(reply).toContain("> I need a token.\n> I can't make one.");
+    expect(reply).toEndWith("My reply: ");
+    expect(blockedReply(item)).toContain("You marked a step as blocked.");
+  });
+
   it("give another agent all it needs, and ask it to look before it changes anything", () => {
     const doc = { ...finished(), workspacePath: "/work/shop", handoff: written };
     const { settle, choices } = handoffOf(doc);

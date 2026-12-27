@@ -91,8 +91,13 @@ export function handoffOf(doc: MindmapDocument): HandoffView {
   };
 }
 
+/** The longest `first` in the session list. */
+const MAX_FIRST = 240;
+
 /** For the session list. Undefined when the session left nothing to look at. */
 export function handoffCounts(doc: MindmapDocument): HandoffCounts | undefined {
   const { written, settle, notes } = handoffOf(doc);
-  return settle.length || (!written && notes.length) ? { written, settle: settle.length, notes: notes.length } : undefined;
+  if (!settle.length && (written || !notes.length)) return undefined;
+  const first = settle[0]?.text;
+  return { written, settle: settle.length, notes: notes.length, ...(first ? { first: first.length > MAX_FIRST ? `${first.slice(0, MAX_FIRST - 1)}…` : first } : {}) };
 }

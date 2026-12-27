@@ -1,10 +1,12 @@
 /** The page a finished session opens on: what to settle before merging, what the agent chose, and what to read first. */
 
-import { isFinished } from "../src/model/board-steps.js";
+import { isFinished as isDone } from "../src/model/board-steps.js";
 import { isTask } from "../src/model/kinds.js";
 import { handoffOf, type FileToRead, type HandoffPoint, type HandoffView } from "../src/model/handoff.js";
-import type { MindmapDocument, MindmapNode } from "../src/model/schema.js";
+import type { MindmapDocument, MindmapListItem, MindmapNode } from "../src/model/schema.js";
+import { isChecked, needsCheck } from "./agent-lanes.js";
 import { showMap } from "./canvas.js";
+import { checkedAtOf, setChecked } from "./checked-store.js";
 import { byId, errorMessage, escXml, setHtml } from "./dom.js";
 import { EDITOR_NAMES, editorUrl } from "./editor-link.js";
 import { changePrompt, settlePrompt } from "./handoff-prompt.js";
@@ -15,9 +17,11 @@ import { miniCell } from "./mini-cell.js";
 import { axon, cellSvg, membraneRadius, type Look } from "./neuron-shape.js";
 import { overlapsAmong } from "./overlap-view.js";
 import { openSidebar } from "./panels.js";
+import { seenOf } from "./seen-store.js";
+import { isFinished } from "./session-filter.js";
 import { repoName, worktreeName } from "./session-groups.js";
 import { sessionHash } from "./session-link.js";
-import { onSessionsChange } from "./sessions.js";
+import { onSessionsChange, renderSessions } from "./sessions.js";
 import { updateTabUI } from "./sidebar.js";
 import { handoffShown, nodeById, render, state } from "./state.js";
 import { focusCard } from "./svg-render.js";
@@ -35,6 +39,15 @@ let notesOpen = { session: "", open: false };
 const plural = (n: number, thing: string) => `${n} ${thing}${n === 1 ? "" : "s"}`;
 const fileName = (path: string) => path.split("/").pop() ?? path;
 
+/** Takes the session off what needs you on the overview board, or puts it back. */
+function checkedButton(item: MindmapListItem | undefined): string {
+  if (!item || !isFinished(item)) return "";
+  const checkedAt = checkedAtOf(item.id);
+  const checked = isChecked(item, checkedAt);
+  if (!checked && !needsCheck(item, { seen: seenOf(item.id), checkedAt }, Date.now())) return "";
+  return `<button class="handoff-button handoff-map" data-checked="${checked ? "no" : "yes"}" data-focus="checked" aria-pressed="${checked}" title="${checked ? "Put it back under what needs you on the overview" : "Take it off what needs you on the overview"}">${checked ? "✓ Checked" : "Mark checked"}</button>`;
+}
+
 function headHtml(doc: MindmapDocument, view: HandoffView): string {
   const item = state.localFile === null ? state.sessions.find((s) => s.id === doc.id) : undefined;
   const nowMs = Date.now();
@@ -46,7 +59,7 @@ function headHtml(doc: MindmapDocument, view: HandoffView): string {
     <div class="handoff-head">
       <div class="handoff-top">
         <span class="handoff-where">${escXml([place, finished].filter(Boolean).join(". "))}</span>
-        <button class="handoff-button handoff-map" data-show-map data-focus="show-map">See the map</button>
+        <span class="handoff-top-actions">${checkedButton(item)}<button class="handoff-button handoff-map" data-show-map data-focus="show-map">See the map</button></span>
       </div>
       <h2>${escXml(doc.title)}</h2>
       ${view.outcome ? `<p class="handoff-outcome">${escXml(view.outcome)}</p>` : ""}
@@ -180,7 +193,7 @@ function topStep(doc: MindmapDocument, id: string): string {
 
 export function renderHandoff(): void {
   const doc = state.currentDoc;
-  openBtn.hidden = !doc || !isFinished(doc);
+  openBtn.hidden = !doc || !isDone(doc);
   if (!doc || !handoffShown()) return;
   const view = handoffOf(doc);
   const settle = [...view.settle.map((item, i) => pointHtml(item, "hot", `settle-${i}`, "Copy a prompt to check")), ...overlapItems(doc)];
@@ -220,9 +233,14 @@ async function copyPrompt(key: string): Promise<void> {
 }
 
 function act(target: Element): boolean {
-  const el = target.closest<HTMLElement | SVGElement>("[data-prompt], [data-show-node], [data-all-changes], [data-show-map]");
+  const el = target.closest<HTMLElement | SVGElement>("[data-checked], [data-prompt], [data-show-node], [data-all-changes], [data-show-map]");
   if (!el) return false;
-  if (el.dataset.prompt !== undefined) {
+  if (el.dataset.checked !== undefined) {
+    const item = state.sessions.find((s) => s.id === state.currentDoc?.id);
+    if (item) setChecked(item, el.dataset.checked === "yes");
+    renderSessions();
+    render();
+  } else if (el.dataset.prompt !== undefined) {
     void copyPrompt(el.dataset.prompt);
   } else if (el.dataset.showNode !== undefined) {
     state.activeTab = "inspector";

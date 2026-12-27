@@ -5,6 +5,7 @@ import { isTask, CHANGE_KINDS as KIND_ORDER } from "../src/model/kinds.js";
 import { aggregateFiles } from "../src/model/file-stats.js";
 import type { MindmapDocument } from "../src/model/schema.js";
 import { setViewMode, showNode } from "./canvas.js";
+import { onCheckedElsewhere } from "./checked-store.js";
 import { saveCollapsed } from "./collapse.js";
 import "./command-menu.js";
 import { CHANGE_KINDS, fileCountText, toneClass } from "./display.js";
@@ -137,11 +138,17 @@ onSeenElsewhere(() => {
   renderSessions();
   render();
 });
+onCheckedElsewhere(() => {
+  renderSessions();
+  render();
+});
 onViewedElsewhere(render);
 
-// Keep the cards' "5m ago" current while nothing else redraws them.
+// Keep "5m ago" and "Quiet for 40m" current while nothing else redraws them.
 setInterval(() => {
-  if (state.currentDoc && !state.overview && document.visibilityState === "visible") render();
+  if (document.visibilityState !== "visible") return;
+  if (state.overview) renderOverview();
+  else if (state.currentDoc) render();
 }, 60_000);
 
 foldBtn.onclick = () => {
