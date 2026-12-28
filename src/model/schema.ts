@@ -41,17 +41,24 @@ export const now = (): Timestamp => Timestamp.parse(new Date().toISOString());
 
 const Text = z.string().trim().min(1);
 
+/**
+ * An object in a data file. It keeps fields this version doesn't know: a newer version sharing the data
+ * directory may have written them, and every save writes back the whole file. The cast hides them from the
+ * types, so that a misspelled field is still a compile error; at run time they are simply extra properties.
+ */
+const stored = <S extends z.ZodRawShape>(shape: S): z.ZodObject<S> => z.looseObject(shape) as z.ZodObject<S>;
+
 /* ------------------------------------------------------------------ */
 /*  Symbol-level changes and file touches                              */
 /* ------------------------------------------------------------------ */
 
 const ChangeFields = { symbol: Text, detail: z.string().optional() };
 
-/** A change to one symbol. Renames always know the previous name. */
-export const CodeChange = z.discriminatedUnion("kind", [
-  z.object({ kind: z.enum(CHANGE_KINDS).exclude(["rename"]), ...ChangeFields }),
-  z.object({ kind: z.literal("rename"), previousSymbol: Text, ...ChangeFields }),
-]);
+const PlainChange = { kind: z.enum(CHANGE_KINDS).exclude(["rename"]), ...ChangeFields };
+const RenameChange = { kind: z.literal("rename"), previousSymbol: Text, ...ChangeFields };
+
+/** A change to one symbol, as an agent reports it. Renames always know the previous name. */
+export const CodeChange = z.discriminatedUnion("kind", [z.object(PlainChange), z.object(RenameChange)]);
 export type CodeChange = z.infer<typeof CodeChange>;
 
 const TouchFields = {
@@ -68,17 +75,17 @@ const TouchFields = {
 };
 
 /** Defaults to none: mindmaps written by early versions have edits without the field. */
-const Changes = z.array(CodeChange).default([]);
+const Changes = z.array(z.discriminatedUnion("kind", [stored(PlainChange), stored(RenameChange)])).default([]);
 
 /** A file the agent touched. Reads carry no changes; renames always know the previous path. */
 export const FileTouch = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("read"), ...TouchFields }),
-  z.object({
+  stored({ action: z.literal("read"), ...TouchFields }),
+  stored({
     action: z.enum(FILE_ACTIONS).exclude(["read", "rename"]),
     changes: Changes,
     ...TouchFields,
   }),
-  z.object({ action: z.literal("rename"), previousPath: Text, changes: Changes, ...TouchFields }),
+  stored({ action: z.literal("rename"), previousPath: Text, changes: Changes, ...TouchFields }),
 ]);
 export type FileTouch = z.infer<typeof FileTouch>;
 export type EditTouch = Exclude<FileTouch, { action: "read" }>;
@@ -96,17 +103,17 @@ const NodeFields = {
   updatedAt: Timestamp,
 };
 
-export const RootNode = z.object({ type: z.literal("root"), parent: z.null(), ...NodeFields });
+export const RootNode = stored({ type: z.literal("root"), parent: z.null(), ...NodeFields });
 /** Plan work items: the only nodes with a status. */
-export const TaskNode = z.object({
+export const TaskNode = stored({
   type: z.enum(TASK_TYPES),
   status: z.enum(TASK_STATUSES),
   parent: NodeId,
   ...NodeFields,
 });
-export const AnnotationNode = z.object({ type: z.enum(ANNOTATION_TYPES), parent: NodeId, ...NodeFields });
+export const AnnotationNode = stored({ type: z.enum(ANNOTATION_TYPES), parent: NodeId, ...NodeFields });
 /** The agent's mental model of the code (HLD): described, never completed. */
-export const ConceptNode = z.object({ type: z.enum(CONCEPT_TYPES), parent: NodeId, ...NodeFields });
+export const ConceptNode = stored({ type: z.enum(CONCEPT_TYPES), parent: NodeId, ...NodeFields });
 
 export const MindmapNode = z.discriminatedUnion("type", [RootNode, TaskNode, AnnotationNode, ConceptNode]);
 export type RootNode = z.infer<typeof RootNode>;
@@ -121,7 +128,7 @@ export type ChildNode = Exclude<MindmapNode, RootNode>;
 /* ------------------------------------------------------------------ */
 
 /** A directed concept or flow relationship, e.g. "calls", "streams SSE to". */
-export const MindmapLink = z.object({
+export const MindmapLink = stored({
   id: LinkId,
   from: NodeId,
   to: NodeId,
@@ -131,7 +138,7 @@ export const MindmapLink = z.object({
 });
 export type MindmapLink = z.infer<typeof MindmapLink>;
 
-export const ActivityEntry = z.object({
+export const ActivityEntry = stored({
   timestamp: Timestamp,
   message: z.string(),
   /** May refer to a node that has since been removed. */
@@ -145,14 +152,14 @@ export const ActivityEntry = z.object({
 export type ActivityEntry = z.infer<typeof ActivityEntry>;
 
 /** What the agent says about its finished work, for whoever reviews and merges it (see handoff.ts). Its own claims: nothing checks them. */
-export const Handoff = z.object({
+export const Handoff = stored({
   writtenAt: Timestamp,
   outcome: Text,
   /** What a person has to decide, do or check before the work is merged. */
-  toSettle: z.array(z.object({ text: Text, detail: z.string().optional(), /** May refer to a node that has since been removed. */ nodeId: NodeId.optional() })),
+  toSettle: z.array(stored({ text: Text, detail: z.string().optional(), /** May refer to a node that has since been removed. */ nodeId: NodeId.optional() })),
   /** What the agent decided that the user might have decided differently. */
-  choices: z.array(z.object({ text: Text, insteadOf: z.string().optional(), detail: z.string().optional(), nodeId: NodeId.optional() })),
-  readFirst: z.array(z.object({ path: Text, why: z.string().optional() })),
+  choices: z.array(stored({ text: Text, insteadOf: z.string().optional(), detail: z.string().optional(), nodeId: NodeId.optional() })),
+  readFirst: z.array(stored({ path: Text, why: z.string().optional() })),
   /** Tasks started after it was written, which it can't cover. Kept here because the activity log drops its oldest entries. */
   startedSince: z.array(NodeId).optional(),
 });
@@ -209,7 +216,7 @@ function checkTree(doc: { nodes: Record<NodeId, MindmapNode>; links: MindmapLink
  * The git working tree a workspace is in, as git reports it, so that sessions can be compared by it: a
  * workspace's own path doesn't say where its tree begins, and may reach it through a symlink.
  */
-export const Checkout = z.object({
+export const Checkout = stored({
   /** The tree's top folder, as a real path. */
   root: z.string().min(1),
   /** The workspace's folder in the tree: "" or ending in "/". */
@@ -219,28 +226,28 @@ export const Checkout = z.object({
 });
 export type Checkout = z.infer<typeof Checkout>;
 
-export const MindmapDocument = z
-  .object({
-    id: MindmapId,
-    title: Text,
-    /** Workspace / repository root used for git and file tracking. */
-    workspacePath: z.string().optional(),
-    /** The repository's main checkout, the same for all of its worktrees. Kept because a worktree may be deleted. */
-    repoPath: z.string().optional(),
-    /** Absent outside a repository, and on mindmaps saved before it was recorded. */
-    checkout: Checkout.optional(),
-    createdAt: Timestamp,
-    updatedAt: Timestamp,
-    /** Set when the session is archived in the viewer; archived sessions are listed separately. */
-    archivedAt: Timestamp.optional(),
-    nodes: z.record(NodeId, MindmapNode),
-    links: z.array(MindmapLink),
-    /** Replaced each time the agent writes one. Absent if it never did. */
-    handoff: Handoff.optional(),
-    /** Newest first, capped at 100 entries (see `recordActivity`). */
-    activityLog: z.array(ActivityEntry).max(100),
-  })
-  .superRefine(checkTree);
+export const MindmapDocument = stored({
+  id: MindmapId,
+  /** The newest Synapse version that has saved this file. Absent on files last saved by 1.7.0 or earlier. */
+  savedBy: z.string().optional(),
+  title: Text,
+  /** Workspace / repository root used for git and file tracking. */
+  workspacePath: z.string().optional(),
+  /** The repository's main checkout, the same for all of its worktrees. Kept because a worktree may be deleted. */
+  repoPath: z.string().optional(),
+  /** Absent outside a repository, and on mindmaps saved before it was recorded. */
+  checkout: Checkout.optional(),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+  /** Set when the session is archived in the viewer; archived sessions are listed separately. */
+  archivedAt: Timestamp.optional(),
+  nodes: z.record(NodeId, MindmapNode),
+  links: z.array(MindmapLink),
+  /** Replaced each time the agent writes one. Absent if it never did. */
+  handoff: Handoff.optional(),
+  /** Newest first, capped at 100 entries (see `recordActivity`). */
+  activityLog: z.array(ActivityEntry).max(100),
+}).superRefine(checkTree);
 export type MindmapDocument = z.infer<typeof MindmapDocument>;
 
 /* ------------------------------------------------------------------ */
@@ -256,7 +263,7 @@ export type QuestionId = z.infer<typeof QuestionId>;
 export const newQuestionId = (): QuestionId => QuestionId.parse(`q_${nanoid(10)}`);
 
 /** A question an agent is waiting on, kept beside its mindmap while it's asked (see questions.ts). */
-export const Question = z.object({
+export const Question = stored({
   id: QuestionId,
   text: Text,
   /** The MCP server waiting, while one of its tool calls is, and which call asked last. */
@@ -353,6 +360,8 @@ export interface MindmapListItem {
 export interface UnreadableMindmap {
   id: string;
   error: string;
+  /** The newer Synapse version that saved it, if that's why: the file is fine, and this version is too old for it. */
+  newerVersion?: string;
 }
 
 /** Everything in the data directory. */

@@ -292,7 +292,7 @@ export async function startViewer(options: ViewerOptions = {}): Promise<RunningV
   const announce = async (id: string) => {
     const summary = await store.summaryOf(id);
     if (!summary) broadcast({ type: "mindmap_deleted", id });
-    else if (store.isUnreadable(summary)) broadcast({ type: "mindmap_unreadable", id, error: summary.error });
+    else if (store.isUnreadable(summary)) broadcast({ ...summary, type: "mindmap_unreadable", id });
     else broadcast({ type: "mindmap_updated", id, item: await forPage(summary) });
   };
   /** What pages were last told about each mindmap's questions. */

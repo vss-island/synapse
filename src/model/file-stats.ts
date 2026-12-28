@@ -31,7 +31,7 @@ export function mergeChanges(prev: readonly CodeChange[], next: readonly CodeCha
   for (const change of next) {
     const i = merged.findIndex((c) => c.kind === change.kind && c.symbol === change.symbol);
     const earlier = merged[i];
-    if (earlier) merged[i] = { ...change, detail: change.detail ?? earlier.detail };
+    if (earlier) merged[i] = { ...earlier, ...change, detail: change.detail ?? earlier.detail };
     else merged.push(change);
   }
   return merged;
@@ -59,12 +59,30 @@ function combinedProvenance(prev: FileTouch, next: FileTouch): Pick<FileTouch, "
   return { summary: nextAuto ? prev.summary : (next.summary ?? prev.summary), source: undefined };
 }
 
+/** Every field a touch can have, in any of its variants. Add new ones here, or a merge brings back the earlier touch's. */
+const TOUCH_FIELDS = {
+  action: true,
+  path: true,
+  previousPath: true,
+  lines: true,
+  symbols: true,
+  changes: true,
+  summary: true,
+  timestamp: true,
+  source: true,
+} satisfies Record<keyof FileTouch | keyof EditTouch | keyof Extract<FileTouch, { action: "rename" }>, true>;
+
+/** Fields of a touch that a newer version of Synapse wrote (see `stored` in schema.ts). */
+const unknownFields = (touch: FileTouch): object => Object.fromEntries(Object.entries(touch).filter(([key]) => !Object.hasOwn(TOUCH_FIELDS, key)));
+
 /**
  * Fold a later touch of the same file into an earlier one. Reading a file never downgrades an
  * edit, creating then modifying stays a create, and renaming then modifying stays a rename.
  */
 export function combineTouches(prev: FileTouch, next: FileTouch): FileTouch {
   const common = {
+    ...unknownFields(prev),
+    ...unknownFields(next),
     path: next.path,
     lines: next.lines ?? prev.lines,
     symbols: next.symbols ?? prev.symbols,

@@ -235,8 +235,8 @@ npx -y synapse-mindmap --version
 npm view synapse-mindmap version
 ```
 
-::: warning Updating from 1.6.1 or earlier
-Restart the viewer and all your agents together. A copy still running the old version erases a session's saved [handoff](./viewer#handoff) when it changes that session. Quit them all, delete npx's cache as below, then start them again.
+::: warning Updating from 1.7.0 or earlier
+Restart the viewer and all your agents together. A copy still running the old version erases what it doesn't know about when it changes a session: 1.6.1 or earlier erases its saved [handoff](./viewer#handoff), and 1.7.0 whatever later versions add. Later versions [keep it](./how-it-works#sharing-data-between-versions). Quit them all, delete npx's cache as below, then start them again.
 
 If you pasted Synapse's rules into a file such as `CLAUDE.md`, replace them with the [updated instructions](./agent-instructions).
 :::

@@ -36,7 +36,7 @@ interface Server {
   docs: MindmapDocument[];
   notifications?: Notifications;
   items?: MindmapListItem[];
-  unreadable?: { id: string; error: string }[];
+  unreadable?: { id: string; error: string; newerVersion?: string }[];
   hash?: string;
   /** The map is set to be drawn as cards rather than neurons. */
   cards?: boolean;
@@ -1786,6 +1786,18 @@ describe("viewer page", () => {
       await page.settle();
       expect(page.document.querySelector('[data-session-id="mm_bad"] [data-action="delete"]')).not.toBeNull();
       expect(page.document.querySelector('[data-session-id="backup.old"] [data-action="delete"]')).toBeNull();
+    });
+
+    it("doesn't offer Delete on a session that only a newer version can read", async () => {
+      const page = openViewer({ docs: [plan("mm_one")], unreadable: [{ id: "mm_new", error: "Update Synapse", newerVersion: "9.0.0" }] });
+      await page.settle();
+      const del = '#sessions-unreadable [data-action="delete"]';
+      expect(page.document.querySelector("#sessions-unreadable")?.textContent).toContain("Update Synapse");
+      expect(page.document.querySelector(del)).toBeNull();
+
+      page.emit({ type: "mindmap_unreadable", id: "mm_new", error: "Update Synapse", newerVersion: "9.0.0" });
+      await page.settle();
+      expect(page.document.querySelector(del)).toBeNull();
     });
 
     it("offers Undo for the sessions that did archive when others failed", async () => {
