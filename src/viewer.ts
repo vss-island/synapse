@@ -350,7 +350,14 @@ export async function startViewer(options: ViewerOptions = {}): Promise<RunningV
       }
       if (pathname.startsWith("/api/mindmaps/") && req.method === "DELETE") {
         const id = MindmapId.safeParse(decodeURIComponent(pathname.slice("/api/mindmaps/".length)));
-        const removed = id.success && (await store.remove(id.data));
+        let removed: boolean;
+        try {
+          // A page can ask before it's heard that a newer version saved the session.
+          removed = id.success && (await store.remove(id.data, { keepNewer: true }));
+        } catch (err) {
+          if (err instanceof store.UnreadableMindmapError) return sendJson(res, 409, { error: err.message });
+          throw err;
+        }
         return removed ? sendJson(res, 200, { id: id.data, deleted: true }) : sendJson(res, 404, { error: "Mindmap not found" });
       }
       if (pathname === "/api/sync-git" && req.method === "POST") {

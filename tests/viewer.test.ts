@@ -1,7 +1,7 @@
 import { describe, it, beforeAll, afterAll, expect, spyOn } from "bun:test";
 import { execFile } from "node:child_process";
 import { createServer, request, type Server } from "node:http";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile, readFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -107,6 +107,16 @@ describe("viewer server", () => {
     } finally {
       await close(taken);
     }
+  });
+
+  it("refuses to delete a session that only a newer version can read", async () => {
+    const file = path.join(tmpDir, "mm_newer.json");
+    await writeFile(file, JSON.stringify({ id: "mm_newer", savedBy: "999.0.0" }));
+    const res = await call(viewer.port, { path: "/api/mindmaps/mm_newer", method: "DELETE" });
+    expect(res.status).toBe(409);
+    expect(JSON.parse(res.body).error).toContain("Update Synapse");
+    expect(await readFile(file, "utf-8")).toContain("999.0.0");
+    await rm(file);
   });
 
   it("deletes an unreadable file, which a page can't open but can still clear away", async () => {

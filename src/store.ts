@@ -74,7 +74,7 @@ function unreadableError(file: string, reason: string, newerVersion?: string): U
 }
 
 /** All that's read of a file this version can't make sense of. */
-const Saved = z.object({ savedBy: z.string() });
+const Saved = z.object({ savedBy: z.string().max(40).regex(/^\d+\.\d+\.\d+([.+-][\w.+-]*)?$/) });
 
 /** Returns null if the file doesn't exist; throws UnreadableMindmapError if it can't be used. */
 async function readDocument(file: string): Promise<MindmapDocument | null> {
@@ -95,7 +95,7 @@ async function readDocument(file: string): Promise<MindmapDocument | null> {
   if (!parsed.success) {
     const savedBy = Saved.safeParse(json).data?.savedBy;
     if (savedBy !== undefined && isNewer(savedBy)) {
-      throw unreadableError(file, `it was saved by Synapse ${savedBy}, and this is ${VERSION}. Update Synapse and restart it to open this session`, savedBy);
+      throw unreadableError(file, `it was saved by Synapse ${savedBy}, and this is ${VERSION}. Update Synapse and restart it, which should open this session`, savedBy);
     }
     throw unreadableError(file, `not a valid mindmap (${parsed.error.issues[0]?.message ?? "invalid"})`);
   }
@@ -409,10 +409,18 @@ export async function list(): Promise<MindmapList> {
   };
 }
 
-/** Delete a mindmap, under its lock so a write already under way can't put it back. Returns false if it doesn't exist. */
-export async function remove(id: MindmapId): Promise<boolean> {
+/**
+ * Delete a mindmap, under its lock so a write already under way can't put it back. Returns false if it doesn't exist.
+ * With `keepNewer`, throws UnreadableMindmapError instead if only a newer version can read it.
+ */
+export async function remove(id: MindmapId, { keepNewer = false }: { keepNewer?: boolean } = {}): Promise<boolean> {
   const file = filePath(id);
   return withLock(file, async () => {
+    if (keepNewer) {
+      await readDocument(file).catch((err: unknown) => {
+        if (!(err instanceof UnreadableMindmapError) || err.newerVersion) throw err;
+      });
+    }
     try {
       await unlink(file);
       await unlink(questionsFile(id)).catch(() => {});

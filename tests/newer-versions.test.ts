@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { retype } from "../src/model/node.js";
@@ -8,6 +9,7 @@ import { FileTouch, MindmapDocument, MindmapId, NodeId, now } from "../src/model
 import * as store from "../src/store.js";
 import { tools } from "../src/tools.js";
 import { VERSION, isNewer } from "../src/version.js";
+import { checkoutAt } from "../src/watcher.js";
 import { addChild, emptyDoc } from "./fixtures.js";
 
 const NEWER = "999.0.0";
@@ -92,8 +94,25 @@ describe("sharing the data directory with a newer version", () => {
   it("doesn't save fields an agent makes up", async () => {
     await store.save(emptyDoc("mm_input"));
     const change = { kind: "add", symbol: "a", madeUp: 1 };
-    await tools.find((t) => t.name === "log_file_touch")!.handler({ mindmapId: "mm_input", path: "a.ts", madeUp: 1, changes: [change] });
-    expect(JSON.stringify(await onDisk("mm_input"))).not.toContain("madeUp");
+    const result = await tools.find((t) => t.name === "log_file_touch")!.handler({ mindmapId: "mm_input", path: "a.ts", madeUp: 1, changes: [change] });
+    expect(result.isError).toBeUndefined();
+    const saved = JSON.stringify(await onDisk("mm_input"));
+    expect(saved).toContain('"changes":[{"kind":"add","symbol":"a"}]');
+    expect(saved).not.toContain("madeUp");
+  });
+
+  it("keeps what it doesn't know about a checkout when it syncs from git", async () => {
+    const repo = path.join(tmpDir, "repo");
+    await mkdir(repo);
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    await writeFile(path.join(repo, "a.ts"), "x");
+    const doc = emptyDoc("mm_sync");
+    const checkout = { ...(await checkoutAt(repo))!, nested: ["gone"], future: 1 };
+    await store.save({ ...doc, workspacePath: repo, checkout });
+    const result = await tools.find((t) => t.name === "sync_git_status")!.handler({ mindmapId: "mm_sync" });
+    expect(result.isError).toBeUndefined();
+    expect(await onDisk("mm_sync")).toMatchObject({ checkout: { root: checkout.root, future: 1 } });
+    expect(await onDisk("mm_sync")).not.toHaveProperty("checkout.nested");
   });
 
   it("records the newest version that saved a session", async () => {
@@ -125,6 +144,15 @@ describe("sharing the data directory with a newer version", () => {
       await update.catch(() => {});
       expect(await readFile(file("mm_newer"), "utf-8")).toBe(text);
 
+      const id = MindmapId.parse("mm_newer");
+      const removal = store.remove(id, { keepNewer: true });
+      expect(removal).rejects.toThrow("Update Synapse");
+      await removal.catch(() => {});
+      expect(await readFile(file("mm_newer"), "utf-8")).toBe(text);
+      expect(await store.remove(id)).toBe(true);
+
+      await writeFile(file("mm_odd"), JSON.stringify({ savedBy: "999.0.0 <b>not a version</b>" }));
+      expect(await store.summaryOf("mm_odd")).not.toHaveProperty("newerVersion");
       await writeFile(file("mm_damaged"), JSON.stringify({ savedBy: VERSION }));
       expect(await store.summaryOf("mm_damaged")).not.toHaveProperty("newerVersion");
     } finally {
@@ -151,6 +179,7 @@ describe("fields of a newer version", () => {
     const merged = combineTouches(touch({ action: "rename", previousPath: "b.ts", future: 1 }), touch({ action: "delete" }));
     expect(merged).toMatchObject({ action: "delete", future: 1 });
     expect(merged).not.toHaveProperty("previousPath");
+    expect(combineTouches(touch({ action: "modify", future: 1 }), touch({ action: "read", later: 2 }))).toMatchObject({ action: "modify", future: 1, later: 2 });
     const earlier = { kind: "add" as const, symbol: "a", future: 1 };
     expect(mergeChanges([earlier], [{ kind: "add", symbol: "a", detail: "x" }])).toEqual([{ ...earlier, detail: "x" }]);
   });

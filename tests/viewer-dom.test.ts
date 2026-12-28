@@ -1789,15 +1789,16 @@ describe("viewer page", () => {
     });
 
     it("doesn't offer Delete on a session that only a newer version can read", async () => {
-      const page = openViewer({ docs: [plan("mm_one")], unreadable: [{ id: "mm_new", error: "Update Synapse", newerVersion: "9.0.0" }] });
+      const page = openViewer({ docs: [plan("mm_one")], unreadable: [{ id: "mm_listed", error: "Update Synapse", newerVersion: "9.0.0" }, { id: "mm_new", error: "damaged" }] });
       await page.settle();
-      const del = '#sessions-unreadable [data-action="delete"]';
-      expect(page.document.querySelector("#sessions-unreadable")?.textContent).toContain("Update Synapse");
-      expect(page.document.querySelector(del)).toBeNull();
+      const row = (id: string) => page.document.querySelector(`#sessions-unreadable [data-session-id="${id}"]`);
+      expect(row("mm_listed")?.querySelector('[data-action="delete"]')).toBeNull();
+      expect(row("mm_new")?.querySelector('[data-action="delete"]')).not.toBeNull();
 
       page.emit({ type: "mindmap_unreadable", id: "mm_new", error: "Update Synapse", newerVersion: "9.0.0" });
       await page.settle();
-      expect(page.document.querySelector(del)).toBeNull();
+      expect(row("mm_new")?.textContent).toContain("Update Synapse");
+      expect(row("mm_new")?.querySelector('[data-action="delete"]')).toBeNull();
     });
 
     it("offers Undo for the sessions that did archive when others failed", async () => {

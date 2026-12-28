@@ -91,7 +91,7 @@ export function combineTouches(prev: FileTouch, next: FileTouch): FileTouch {
   };
   if (next.action === "read") {
     if (prev.action === "read") return { ...common, action: "read" };
-    return isAutoDetected(prev) && !isAutoDetected(next) ? { ...prev, ...combinedProvenance(prev, next) } : prev;
+    return isAutoDetected(prev) && !isAutoDetected(next) ? { ...prev, ...unknownFields(next), ...combinedProvenance(prev, next) } : { ...prev, ...unknownFields(next) };
   }
   if (prev.action === "read") return { ...common, ...next, ...common };
 
