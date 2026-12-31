@@ -3,7 +3,9 @@ import { writeFileSync } from "node:fs";
 import { readdir, readFile, writeFile, mkdir, unlink, rename, open, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { z } from "zod";
 import { errorCode } from "./errors.js";
+import { VERSION, isNewer } from "./version.js";
 import { printablePath } from "./model/printable-path.js";
 import { changedPaths } from "./model/changed-paths.js";
 import { aggregateFiles, isFileEvent } from "./model/file-stats.js";
@@ -52,6 +54,8 @@ export class UnreadableMindmapError extends Error {
   constructor(
     readonly id: string,
     readonly reason: string,
+    /** The newer Synapse version that saved the file, if that's why this one can't read it. */
+    readonly newerVersion?: string,
   ) {
     super(`Mindmap "${id}" can't be read: ${reason}`);
   }
@@ -60,14 +64,17 @@ export class UnreadableMindmapError extends Error {
 /** Unreadable files are read again by every listing, so each failure is only logged once. */
 const reported = new Set<string>();
 
-function unreadableError(file: string, reason: string): UnreadableMindmapError {
-  const err = new UnreadableMindmapError(path.basename(file, ".json"), reason);
+function unreadableError(file: string, reason: string, newerVersion?: string): UnreadableMindmapError {
+  const err = new UnreadableMindmapError(path.basename(file, ".json"), reason, newerVersion);
   if (!reported.has(err.message)) {
     reported.add(err.message);
     console.error(`[synapse] ${err.message}`);
   }
   return err;
 }
+
+/** All that's read of a file this version can't make sense of. */
+const Saved = z.object({ savedBy: z.string().max(40).regex(/^\d+\.\d+\.\d+([.+-][\w.+-]*)?$/) });
 
 /** Returns null if the file doesn't exist; throws UnreadableMindmapError if it can't be used. */
 async function readDocument(file: string): Promise<MindmapDocument | null> {
@@ -85,13 +92,25 @@ async function readDocument(file: string): Promise<MindmapDocument | null> {
     throw unreadableError(file, String(err));
   }
   const parsed = MindmapDocument.safeParse(json);
-  if (!parsed.success) throw unreadableError(file, `not a valid mindmap (${parsed.error.issues[0]?.message ?? "invalid"})`);
+  if (!parsed.success) {
+    const savedBy = Saved.safeParse(json).data?.savedBy;
+    if (savedBy !== undefined && isNewer(savedBy)) {
+      throw unreadableError(file, `it was saved by Synapse ${savedBy}, and this is ${VERSION}. Update Synapse and restart it, which should open this session`, savedBy);
+    }
+    throw unreadableError(file, `not a valid mindmap (${parsed.error.issues[0]?.message ?? "invalid"})`);
+  }
   return parsed.data;
 }
 
 /** Load a single mindmap. Returns null if it doesn't exist; throws UnreadableMindmapError if it can't be read. */
 export function load(id: MindmapId): Promise<MindmapDocument | null> {
   return readDocument(filePath(id));
+}
+
+/** Note which version is saving `doc`, keeping a newer one: what that one wrote is still in there. */
+function stampVersion(doc: MindmapDocument): void {
+  const saved = Saved.safeParse(doc);
+  if (!saved.success || !isNewer(saved.data.savedBy)) doc.savedBy = VERSION;
 }
 
 /**
@@ -101,6 +120,7 @@ export function load(id: MindmapId): Promise<MindmapDocument | null> {
  */
 export async function save(doc: MindmapDocument): Promise<void> {
   doc.updatedAt = now();
+  stampVersion(doc);
   const file = filePath(doc.id);
   await withLock(file, async () => {
     const archivedAt = (await readDocument(file).catch(() => null))?.archivedAt;
@@ -124,6 +144,7 @@ export async function update<T>(id: MindmapId, mutate: (doc: MindmapDocument) =>
     if (!doc) return null;
     // Stamped first, so the text that shows whether anything changed is also the text written.
     doc.updatedAt = now();
+    stampVersion(doc);
     const before = serialize(doc);
     const result = mutate(doc);
     const after = serialize(doc);
@@ -144,6 +165,7 @@ export async function setArchived(id: MindmapId, archived: boolean): Promise<Min
     if (!doc) return null;
     if (archived) doc.archivedAt ??= now();
     else delete doc.archivedAt;
+    stampVersion(doc);
     await write(doc);
     return doc;
   });
@@ -350,7 +372,7 @@ async function summarizeFile(file: string): Promise<StoredSummary | null> {
     return summary;
   } catch (err) {
     if (!(err instanceof UnreadableMindmapError)) throw err;
-    return { id: err.id, error: err.reason };
+    return { id: err.id, error: err.reason, ...(err.newerVersion ? { newerVersion: err.newerVersion } : {}) };
   }
 }
 
@@ -388,10 +410,18 @@ export async function list(): Promise<MindmapList> {
   };
 }
 
-/** Delete a mindmap, under its lock so a write already under way can't put it back. Returns false if it doesn't exist. */
-export async function remove(id: MindmapId): Promise<boolean> {
+/**
+ * Delete a mindmap, under its lock so a write already under way can't put it back. Returns false if it doesn't exist.
+ * With `keepNewer`, throws UnreadableMindmapError instead if only a newer version can read it.
+ */
+export async function remove(id: MindmapId, { keepNewer = false }: { keepNewer?: boolean } = {}): Promise<boolean> {
   const file = filePath(id);
   return withLock(file, async () => {
+    if (keepNewer) {
+      await readDocument(file).catch((err: unknown) => {
+        if (!(err instanceof UnreadableMindmapError) || err.newerVersion) throw err;
+      });
+    }
     try {
       await unlink(file);
       await unlink(questionsFile(id)).catch(() => {});

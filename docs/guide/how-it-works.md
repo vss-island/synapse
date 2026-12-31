@@ -9,8 +9,19 @@ The MCP server and viewer are separate processes sharing only `SYNAPSE_DATA_DIR`
 - **The MCP server** (`synapse-mindmap mcp`) is a stdio process that the client starts. Each tool call loads a mindmap document, changes it, and writes it back as `<mindmapId>.json` in the data directory.
 - **The data directory** (`SYNAPSE_DATA_DIR`, default `~/.synapse/data`) is the only shared state. There is no database. Besides the mindmaps, it holds their short-lived lock files (`<mindmapId>.json.lock`), one small `.claim` file per watched workspace, and `<mindmapId>.questions` files for agents waiting on user answers. The server and the viewer only share these files, so they can start and stop independently, and several agents or sessions can write to the same directory at once.
 - **Writes take a lock.** A process writing a mindmap holds `<mindmapId>.json.lock`, which records its process ID, so a write can't overwrite another process's change. A lock left by a process that has died is taken over. If a live process keeps the lock for more than 15 seconds, the tool call or viewer action waiting for it fails with an error that names the process.
+- **Versions can share it.** See [Sharing data between versions](#sharing-data-between-versions).
 - **The viewer** (`synapse-mindmap viewer`) is a small HTTP server on `127.0.0.1` that reads the same store and watches the data directory. When a mindmap file changes, it pushes a `mindmap_updated` event to the browser over Server-Sent Events (debounced per file so concurrent writes don't hide each other), and the browser fetches that mindmap again. When a `.questions` file changes, or a 1-second check sees a wait expire or exit, it pushes a `questions` event.
 - **Mindmap IDs** must match `[A-Za-z0-9_-]+`. Every lookup by the MCP tools and the viewer checks this, so an ID can't point outside the data directory.
+
+### Sharing data between versions
+
+npx can keep an agent on an older version than the viewer, so two versions may work on one session. Since 1.8.0:
+
+- A save keeps every field the version doesn't know, wherever it is in the file.
+- Each save records the newest version that has saved the file, as `savedBy`.
+- If a newer version saved something this one can't read, such as a new node type, the session is listed as unreadable with a message to [update Synapse](./clients#updating). The file isn't changed, and the viewer doesn't offer to delete it.
+
+Versions up to 1.7.0 do none of this. They drop the fields they don't know from any session they change.
 
 ### Viewer HTTP API
 
@@ -20,13 +31,13 @@ The MCP server and viewer are separate processes sharing only `SYNAPSE_DATA_DIR`
 | `GET /app.js` | The bundled viewer script |
 | `GET /logo.png`, `GET /favicon.png` | Images |
 | `GET /sora.woff2` | The page's font |
-| `GET /api/mindmaps` | `{ mindmaps, unreadable }`. `mindmaps` is the session list, newest first: `id`, `title`, `workspacePath`, `repoPath`, `updatedAt`, `createdAt`, `nodeCount`, `completedTasks`, `totalTasks`, `blockedTasks`, `steps` (the steps around the current one, how many come before and after them, and when the current one got blocked), `activeTask`, `blockedTask`, `blockedNote`, `lastActivity`, `fileCount`, `loggedFileCount` (the files an agent logged), `searchText` (node labels and notes, cut to about 8,000 characters), `changedPaths`, `detectedPaths` and `checkout` (the [files it changed](#comparing-sessions-files)), `handoff` for a finished session that left something (`written`, how many things to `settle` and other `notes`, and the `first` thing to settle, if there is one, cut to 240 characters), and `archivedAt` when the session is archived. `unreadable` lists files that can't be read, as `{ id, error }` |
+| `GET /api/mindmaps` | `{ mindmaps, unreadable }`. `mindmaps` is the session list, newest first: `id`, `title`, `workspacePath`, `repoPath`, `updatedAt`, `createdAt`, `nodeCount`, `completedTasks`, `totalTasks`, `blockedTasks`, `steps` (the steps around the current one, how many come before and after them, and when the current one got blocked), `activeTask`, `blockedTask`, `blockedNote`, `lastActivity`, `fileCount`, `loggedFileCount` (the files an agent logged), `searchText` (node labels and notes, cut to about 8,000 characters), `changedPaths`, `detectedPaths` and `checkout` (the [files it changed](#comparing-sessions-files)), `handoff` for a finished session that left something (`written`, how many things to `settle` and other `notes`, and the `first` thing to settle, if there is one, cut to 240 characters), and `archivedAt` when the session is archived. `unreadable` lists files that can't be read, as `{ id, error, newerVersion? }`, where `newerVersion` is the later Synapse version that saved the file, if that's why |
 | `GET /api/mindmaps/:id` | One full mindmap document, `404` if the ID is invalid or missing, or `500` if it can't be read |
-| `DELETE /api/mindmaps/:id` | Deletes a mindmap and returns `{ id, deleted: true }`, or `404` if the ID is invalid or there's no such mindmap |
+| `DELETE /api/mindmaps/:id` | Deletes a mindmap and returns `{ id, deleted: true }`, `404` if the ID is invalid or there's no such mindmap, or `409` if only a newer version of Synapse can read it |
 | `POST /api/sync-git` | Body `{ "mindmapId": "…", "workspacePath"?: "…" }`. Runs [git sync](#git-sync) and returns `{ synced, mindmap }` |
 | `POST /api/archive` | Body `{ "mindmapId": "…", "archived": true \| false }`. Archives or restores a session without changing its `updatedAt`, and returns `{ id, archivedAt }` (`null` once restored) |
 | `POST /api/answer` | Body `{ "mindmapId": "…", "nodeId": "…", "questionId": "…", "answer": "…" }`. Stores the user's answer (up to 10,000 characters) for a waiting agent and returns `{ sent: true }`, or `409` if already answered or nobody is waiting any more |
-| `GET /events` | SSE stream of events with a `type` and a `timestamp`: `connected`, `mindmap_updated` with `id` and `item` (the session's entry in the list), `mindmap_unreadable` with `id` and `error`, `mindmap_deleted` with `id`, and `questions` with `id` and `questions` (a map of `nodeId` to `{ id, text, state, previous? }`). Newly connected clients also receive the current `questions` snapshot immediately after `connected` |
+| `GET /events` | SSE stream of events with a `type` and a `timestamp`: `connected`, `mindmap_updated` with `id` and `item` (the session's entry in the list), `mindmap_unreadable` with `id`, `error` and `newerVersion?`, `mindmap_deleted` with `id`, and `questions` with `id` and `questions` (a map of `nodeId` to `{ id, text, state, previous? }`). Newly connected clients also receive the current `questions` snapshot immediately after `connected` |
 
 All routes return `403` unless the `Host` header is `localhost`, `127.0.0.1`, or `[::1]` on the viewer's port. This protects against DNS rebinding. The `POST` and `DELETE` routes reject a cross-origin `Origin` with `403`. All three `POST` routes require `Content-Type: application/json` (`415`), enforce a 100,000-character body limit (`413`), and validate their JSON payloads (`400`). `POST /api/sync-git` also needs a `workspacePath`, either from the mindmap or from the request body.
 

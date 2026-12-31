@@ -31,8 +31,9 @@ export function createChild(spec: ChildSpec, id: NodeId = newNodeId()): ChildNod
 
 /** Change a node's type, moving it between families: becoming a task adds a status, leaving one drops it. */
 export function retype(node: ChildNode, type: ChildNodeType): ChildNode {
-  const status = isTask(node) ? node.status : undefined;
-  return { ...createChild({ ...node, type, status }, node.id), children: node.children, updatedAt: now() };
+  const { status, ...kept } = isTask(node) ? node : { ...node, status: undefined };
+  // `kept` is there for fields that a newer version of Synapse wrote (see `stored` in schema.ts).
+  return { ...kept, ...createChild({ ...node, type, status }, node.id), children: node.children, updatedAt: now() };
 }
 
 /** Add a node under its parent. The caller must have checked the parent exists. */

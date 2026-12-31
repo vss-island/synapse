@@ -1,6 +1,6 @@
 /** The left-hand session list, and opening sessions. */
 
-import type { MindmapDocument, MindmapList, MindmapListItem, QuestionViews } from "../src/model/schema.js";
+import type { MindmapDocument, MindmapList, MindmapListItem, QuestionViews, UnreadableMindmap } from "../src/model/schema.js";
 import { isFinished as isDone } from "../src/model/board-steps.js";
 import { requestFreshView, showMap } from "./canvas.js";
 import { loadCollapsed } from "./collapse.js";
@@ -29,7 +29,7 @@ export type ViewerEvent =
   | { type: "connected" }
   | { type: "mindmap_updated"; id: string; item: MindmapListItem }
   | { type: "mindmap_deleted"; id: string }
-  | { type: "mindmap_unreadable"; id: string; error: string }
+  | ({ type: "mindmap_unreadable" } & UnreadableMindmap)
   /** Who is waiting for your answers on one mindmap. */
   | { type: "questions"; id: string; questions: QuestionViews };
 
@@ -351,7 +351,7 @@ function drawSessionList() {
     unreadable,
     `
     <div class="sessions-unreadable-head">⚠ Can't read ${state.unreadableSessions.length} session${state.unreadableSessions.length === 1 ? "" : "s"}</div>
-    ${state.unreadableSessions.map((s) => `<div class="sessions-unreadable-item" data-session-id="${escXml(s.id)}"><code>${escXml(s.id)}</code> ${escXml(s.error)} ${DELETABLE_ID.test(s.id) ? deleteButton(s.id) : ""}</div>`).join("")}`,
+    ${state.unreadableSessions.map((s) => `<div class="sessions-unreadable-item" data-session-id="${escXml(s.id)}"><code>${escXml(s.id)}</code> ${escXml(s.error)} ${DELETABLE_ID.test(s.id) && !s.newerVersion ? deleteButton(s.id) : ""}</div>`).join("")}`,
   );
 
   if (visible.length === 0) {
@@ -612,7 +612,7 @@ function applyEvent(event: SessionEvent) {
     state.sessions.push(event.item);
     state.sessions.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   } else if (event.type === "mindmap_unreadable") {
-    state.unreadableSessions.push({ id: event.id, error: event.error });
+    state.unreadableSessions.push({ id: event.id, error: event.error, newerVersion: event.newerVersion });
     state.unreadableSessions.sort((a, b) => a.id.localeCompare(b.id));
   }
 }

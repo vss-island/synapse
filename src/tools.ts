@@ -735,7 +735,8 @@ const syncGitStatus = defineTool({
       if (input.targetNodeId) getNode(doc, input.targetNodeId);
       doc.workspacePath = workspacePath;
       doc.repoPath = repoPath;
-      doc.checkout = checkout;
+      // The same tree keeps what a newer version of Synapse noted about it; `nested` is git's to say again.
+      doc.checkout = checkout && doc.checkout?.root === checkout.root ? { ...doc.checkout, nested: undefined, ...checkout } : checkout;
       const target = fileTouchTarget(doc, input.targetNodeId);
       upsertFileTouches(target, changes);
       const summary = `Synced ${changes.length} changed file(s) from git status into "${target.label}"`;
