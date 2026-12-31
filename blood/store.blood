@@ -36,6 +36,32 @@ pub fn new_id(prefix: str, n: u64) -> str needs { std.sys.Random } fails { Fault
     id
 }
 
+/// The lines paths go on in text that people and agents read have to stay their own: control characters, line
+/// separators and marks that reorder text are escaped, as in src/model/printable-path.ts.
+pub fn printable(path: str) -> str {
+    let out = std.text.with_capacity(path.len())
+    for c in path.chars() {
+        let u: u32 = c
+        let hide = u < 0x20 || (u >= 0x7f && u <= 0x9f) || u == 0x2028 || u == 0x2029 || u == 0x61c || u == 0x200e || u == 0x200f || (u >= 0x202a && u <= 0x202e) || (u >= 0x2066 && u <= 0x2069)
+        if !hide { out.push_char(c); continue }
+        match u {
+            0x09 => out.push("\\t")
+            0x0a => out.push("\\n")
+            0x0d => out.push("\\r")
+            _ => {
+                let hex = std.text.Builder.new()
+                hex.push_hex(u.to_u64(), 4, .Lower)
+                out.push("\\u${hex.finish()}")
+            }
+        }
+    }
+    out
+}
+
+test "a path can't add lines or reorder text" {
+    assert printable("a\nb\u{202e}c\u{7f}é") == "a\\nb\\u202ec\\u007fé"
+}
+
 pub fn data_dir() -> str needs { std.sys.Env } {
     if std.sys.Env.var_non_empty("SYNAPSE_DATA_DIR") is .Some(d) { return d }
     std.path.join(std.sys.Env.var("HOME") ?? "/", ".synapse/data")
@@ -43,18 +69,36 @@ pub fn data_dir() -> str needs { std.sys.Env } {
 
 pub fn mindmap_file(id: str) -> str needs { std.sys.Env } { std.path.join(data_dir(), "$id.json") }
 
+fn unreadable(id: str, why: str) -> Fault { Fault { message: "Mindmap \"$id\" can't be read: $why" } }
+
+/// All that's read of a file this version can't make sense of.
+@derive(std.Json)
+struct Saved { @std.Json(rename: "savedBy") saved_by: str }
+
+/// `why`, unless the file was saved by a newer Synapse: then that's why.
+fn invalid(id: str, raw: str, why: str) -> Fault {
+    let saved: Option<Saved> = (try std.json.decode<Saved>(raw)).ok()
+    if saved is .Some(s) && is_version(s.saved_by) && is_newer(s.saved_by, VERSION) {
+        return unreadable(id, "it was saved by Synapse ${s.saved_by}, and this is $VERSION. Update Synapse and restart it, which should open this session")
+    }
+    unreadable(id, "not a valid mindmap ($why)")
+}
+
 /// `.None` if there's no such mindmap.
 pub fn read_doc(id: str) -> Option<Doc> needs { std.sys.Fs, std.sys.Env } fails { Fault } {
-    let file = mindmap_file(id)
-    let raw = std.sys.Fs.read_text(file) catch {
+    let raw = std.sys.Fs.read_text(mindmap_file(id)) catch {
         std.sys.IoError { kind, path } => {
             if kind is .NotFound { return .None }
-            fail Fault { message: "Mindmap \"$id\" can't be read: $path: ${kind.message()}" }
+            fail unreadable(id, "$path: ${kind.message()}")
         }
-        std.Malformed { .. } => fail Fault { message: "Mindmap \"$id\" can't be read: not UTF-8" }
+        std.Malformed { .. } => fail unreadable(id, "not UTF-8")
     }
-    let doc = std.json.decode<Doc>(raw) catch { e => fail Fault { message: "Mindmap \"$id\" can't be read: not a valid mindmap (${e.format()})" } }
-    if tree_fault(doc) is .Some(why) { fail Fault { message: "Mindmap \"$id\" can't be read: not a valid mindmap ($why)" } }
+    let doc = try { std.json.decode<Doc>(tuck(raw, .Doc)?)? } catch { e => fail invalid(id, raw, e.format()) }
+    if tree_fault(doc) is .Some(why) { fail invalid(id, raw, why) }
+    // Mindmaps written by early versions have edits without `changes`.
+    doc.nodes.for_each_mut({ _, mut n =>
+        for t in mut n.files { if t.changes.is_none() && t.action != "read" { t.changes = .Some([]) } }
+    })
     .Some(doc)
 }
 
@@ -66,10 +110,10 @@ pub fn load(id: str) -> Doc needs { std.sys.Fs, std.sys.Env } fails { Fault } {
 }
 
 /// Written to a file of its own first, then renamed over the old one.
-fn write_doc(file: str, doc: Doc) needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { Fault } {
+fn write_doc(file: str, doc: Doc, compact: str) needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { Fault } {
     if tree_fault(doc) is .Some(why) { fail Fault { message: why } }
     let tmp = "$file.${std.sys.Process.pid()}.${new_id("", 12)?}.tmp"
-    let text = std.json.encode_pretty(doc)
+    let text = std.json.format_pretty(untuck(compact)) catch { _ => fail Fault { message: "Can't write the mindmap" } }
     try {
         std.sys.write_text(tmp, text)?
         std.sys.Fs.rename(tmp, file)?
@@ -132,7 +176,7 @@ fn take_lock(lock: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fai
     let give_up = now_ms() + LOCK_WAIT_MS
     while !create_new(lock, "${std.sys.Process.pid()}")? {
         if is_stale(lock) { break_lock(lock)? }
-        if now_ms() >= give_up { fail Fault { message: "Gave up after 15s waiting for process ${lock_owner(lock)}. If it's stuck, stop it or delete $lock." } }
+        if now_ms() >= give_up { fail Fault { message: "Gave up after 15s waiting for process ${lock_owner(lock)} to finish with this mindmap. If it's stuck, stop it or delete $lock." } }
         std.sys.Clock.sleep(std.time.millis(10))
     }
 }
@@ -147,16 +191,24 @@ fn hold(id: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process
     take_lock(lock_file(id))?
 }
 
+/// Note which version is saving `doc`, keeping a newer one: what that one wrote is still in there.
+fn stamp_version(mut doc: Doc) {
+    if doc.saved_by is .Some(v) && is_version(v) && is_newer(v, VERSION) { return }
+    doc.saved_by = .Some(VERSION.clone())
+}
+
 /// Write a new mindmap.
 pub fn save(mut doc: Doc) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random } fails { Fault } {
     doc.updated_at = now()
+    stamp_version(mut doc)
     hold(doc.id)?
-    let wrote = try write_doc(mindmap_file(doc.id), doc)
+    let wrote = try write_doc(mindmap_file(doc.id), doc, std.json.encode(doc))
     release_lock(lock_file(doc.id))
     wrote?
 }
 
-/// Read a mindmap, change it with `mutate` and write it, all under its lock. Nothing is written if `mutate` fails.
+/// Read a mindmap, change it with `mutate` and write it, all under its lock. Nothing is written if `mutate`
+/// fails or changes nothing.
 pub fn update<T>(id: str, mutate: (mut Doc) -> Result<T, Fault>) -> T needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random } fails { Fault } {
     hold(id)?
     let result = change(id, mutate)
@@ -166,9 +218,13 @@ pub fn update<T>(id: str, mutate: (mut Doc) -> Result<T, Fault>) -> T needs { st
 
 fn change<T>(id: str, mutate: (mut Doc) -> Result<T, Fault>) -> Result<T, Fault> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random } {
     let doc = (try load(id))?
+    // Stamped first, so the text that shows whether anything changed is also the text written.
     doc.updated_at = now()
+    stamp_version(mut doc)
+    let before = std.json.encode(doc)
     let result = mutate(mut doc)?
-    (try write_doc(mindmap_file(id), doc))?
+    let after = std.json.encode(doc)
+    if after != before { (try write_doc(mindmap_file(id), doc, after))? }
     .Ok(result)
 }
 
@@ -183,10 +239,20 @@ pub fn remove(id: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.P
     }
 }
 
-/// Tell every server watching `workspace` that `id` collects its changes from now on.
-pub fn claim(workspace: str, id: str) needs { std.sys.Fs, std.sys.Env } {
+fn claim_file(workspace: str) -> str needs { std.sys.Env } {
     let hash = std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(workspace)))
-    let _ = try std.sys.write_text(std.path.join(data_dir(), "${hash[0..32]}.claim"), id)
+    std.path.join(data_dir(), "${hash[0..32]}.claim")
+}
+
+/// Tell every server watching `workspace` that `id` collects its changes from now on.
+pub fn claim(workspace: str, id: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } {
+    std.sys.write_text(claim_file(workspace), id) catch { e => std.sys.Stdio.eprintln("[synapse] can't claim ${printable(workspace)}: ${e.kind.message()}") }
+}
+
+/// The mindmap that claimed `workspace` last, if any.
+pub fn claimant(workspace: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let id = std.sys.Fs.read_text(claim_file(workspace)) ?? ""
+    if is_id(id) { .Some(id) } else { .None }
 }
 
 fn is_file_event(message: str) -> bool {
@@ -194,8 +260,13 @@ fn is_file_event(message: str) -> bool {
 }
 
 /// Newest first. A full log gives up its oldest file event, else its oldest entry.
-pub fn record(mut doc: Doc, move message: str, move node_id: Option<str>, move status: Option<str> = .None, move file: Option<str> = .None) needs { std.sys.Clock } {
-    let entry = Activity { timestamp: now(), message, node_id, file, status, removed_ids: .None }
+pub fn record(mut doc: Doc, move message: str, move node_id: Option<str>, move status: Option<str> = .None, move file: Option<str> = .None, move removed_ids: Option<Vec<str>> = .None) needs { std.sys.Clock } {
+    if node_id is .Some(id) && status is .Some(st) && st == "in_progress" && doc.handoff is .Some(h) {
+        let since: Vec<str> = h.started_since.clone() ?? []
+        if !since.contains(id) { since.push(id.clone()) }
+        doc.handoff = .Some(Handoff { started_since: .Some(since), ..h.clone() })
+    }
+    let entry = Activity { timestamp: now(), message, node_id, file, status, removed_ids }
     let _ = try doc.activity_log.insert(0, move entry)
     if doc.activity_log.len() <= MAX_ACTIVITY { return }
     let drop = MAX_ACTIVITY

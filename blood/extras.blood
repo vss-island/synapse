@@ -1,0 +1,213 @@
+/// Fields this version doesn't know. A newer Synapse sharing the data directory may have written them, and
+/// every save writes back the whole file, so they have to come through: see `stored` in src/model/schema.ts.
+///
+/// Before decoding, `tuck` moves the unknown fields of each object into one field, `MORE`, which every stored
+/// struct keeps as raw JSON. After encoding, `untuck` puts them back beside the known ones.
+namespace synapse_server
+
+pub const MORE: str = "$$more"
+
+/// The kinds of object in a data file.
+@derive(Copy, Eq)
+pub enum Shape { Doc, Checkout, Node, Touch, Change, Link, Handoff, Point, ToRead, Activity, Question }
+
+/// What a known field holds: other stored objects, or anything else.
+@derive(Copy, Eq)
+priv enum Held { Plain, One { shape: Shape }, List { shape: Shape }, ById { shape: Shape } }
+
+fn held(shape: Shape, key: str) -> Option<Held> {
+    match shape {
+        .Doc => match key {
+            "checkout" => .Some(.One { shape: .Checkout })
+            "nodes" => .Some(.ById { shape: .Node })
+            "links" => .Some(.List { shape: .Link })
+            "handoff" => .Some(.One { shape: .Handoff })
+            "activityLog" => .Some(.List { shape: .Activity })
+            "id" | "savedBy" | "title" | "workspacePath" | "repoPath" | "createdAt" | "updatedAt" | "archivedAt" => .Some(.Plain)
+            _ => .None
+        }
+        .Checkout => match key { "root" | "prefix" | "nested" => .Some(.Plain), _ => .None }
+        .Node => match key {
+            "files" => .Some(.List { shape: .Touch })
+            "type" | "status" | "parent" | "id" | "label" | "notes" | "children" | "updatedAt" => .Some(.Plain)
+            _ => .None
+        }
+        .Touch => match key {
+            "changes" => .Some(.List { shape: .Change })
+            "action" | "previousPath" | "path" | "lines" | "symbols" | "summary" | "timestamp" | "source" => .Some(.Plain)
+            _ => .None
+        }
+        .Change => match key { "kind" | "previousSymbol" | "symbol" | "detail" => .Some(.Plain), _ => .None }
+        .Link => match key { "id" | "from" | "to" | "label" | "style" | "notes" => .Some(.Plain), _ => .None }
+        .Handoff => match key {
+            "toSettle" | "choices" => .Some(.List { shape: .Point })
+            "readFirst" => .Some(.List { shape: .ToRead })
+            "writtenAt" | "outcome" | "startedSince" => .Some(.Plain)
+            _ => .None
+        }
+        .Point => match key { "text" | "insteadOf" | "detail" | "nodeId" => .Some(.Plain), _ => .None }
+        .ToRead => match key { "path" | "why" => .Some(.Plain), _ => .None }
+        .Activity => match key { "timestamp" | "message" | "nodeId" | "file" | "status" | "removedIds" => .Some(.Plain), _ => .None }
+        .Question => match key { "id" | "text" | "pid" | "call" | "until" | "answer" | "deliveredAt" | "previous" => .Some(.Plain), _ => .None }
+    }
+}
+
+fn push_key(mut out: std.bytes.Bytes, raw: [u8], first: bool) {
+    if !first { out.push_byte(',') }
+    out.push_byte('"')
+    out.push_bytes(raw)
+    out.push_str("\":")
+}
+
+/// Copy `c` to `out` with its unknown fields in `MORE`. Returns whether there were any. What isn't of the
+/// expected kind is copied as it is, for the decoder to refuse.
+fn tuck_into(c: std.json.Cursor, held_here: Held, mut out: std.bytes.Bytes) -> bool fails { std.json.Bad } {
+    let kind = c.kind()?
+    let found = false
+    match held_here {
+        .One(shape) if kind is .Object => {
+            let unknown = std.bytes.Bytes.new()
+            let fields = c
+            let first = true
+            out.push_byte('{')
+            while fields.next_field()? is .Some(f) {
+                match held(shape, f.key_str()?) {
+                    .Some(inner) => {
+                        push_key(mut out, f.key_raw, first)
+                        first = false
+                        if tuck_into(f.value, inner, mut out)? { found = true }
+                    }
+                    .None => {
+                        push_key(mut unknown, f.key_raw, unknown.len() == 0)
+                        unknown.push_bytes(f.value.raw()?)
+                    }
+                }
+            }
+            if unknown.len() > 0 {
+                push_key(mut out, std.bytes.of_str(MORE), first)
+                out.push_byte('{')
+                out.push_bytes(unknown.view_of())
+                out.push_byte('}')
+                found = true
+            }
+            out.push_byte('}')
+        }
+        .List(shape) if kind is .Array => {
+            let items = c
+            let first = true
+            out.push_byte('[')
+            while items.next_elem()? is .Some(item) {
+                if !first { out.push_byte(',') }
+                first = false
+                if tuck_into(item, .One { shape }, mut out)? { found = true }
+            }
+            out.push_byte(']')
+        }
+        .ById(shape) if kind is .Object => {
+            let fields = c
+            let first = true
+            out.push_byte('{')
+            while fields.next_field()? is .Some(f) {
+                push_key(mut out, f.key_raw, first)
+                first = false
+                if tuck_into(f.value, .One { shape }, mut out)? { found = true }
+            }
+            out.push_byte('}')
+        }
+        _ => out.push_bytes(c.raw()?)
+    }
+    found
+}
+
+/// `text`, a `shape` or with `by_id` an object of them, ready to decode.
+pub fn tuck(text: str, shape: Shape, by_id: bool = false) -> str fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let held_here: Held = if by_id { .ById { shape } } else { .One { shape } }
+    if !tuck_into(c, held_here, mut out)? { return text.clone() }
+    out.into_str_lossy()
+}
+
+fn untuck_into(c: std.json.Cursor, mut out: std.bytes.Bytes) fails { std.json.Bad } {
+    match c.kind()? {
+        .Object => {
+            let fields = c
+            let first = true
+            out.push_byte('{')
+            while fields.next_field()? is .Some(f) {
+                if f.key_eq(MORE) {
+                    // Copied as it was: what a newer version keeps in there isn't ours to look into.
+                    let raw = f.value.raw()?
+                    if !first { out.push_byte(',') }
+                    out.push_bytes(raw[1..raw.len() - 1])
+                } else {
+                    push_key(mut out, f.key_raw, first)
+                    untuck_into(f.value, mut out)?
+                }
+                first = false
+            }
+            out.push_byte('}')
+        }
+        .Array => {
+            let items = c
+            let first = true
+            out.push_byte('[')
+            while items.next_elem()? is .Some(item) {
+                if !first { out.push_byte(',') }
+                first = false
+                untuck_into(item, mut out)?
+            }
+            out.push_byte(']')
+        }
+        _ => out.push_bytes(c.raw()?)
+    }
+}
+
+/// The opposite of `tuck`, for text this program encoded.
+pub fn untuck(text: str) -> str {
+    if !text.contains("\"$MORE\":") { return text.clone() }
+    let out = std.bytes.Bytes.with_capacity(text.len())
+    let done = try untuck_into(std.json.Cursor.new(std.bytes.of_str(text)), mut out)
+    if done.is_err() { return text.clone() }
+    out.into_str_lossy()
+}
+
+/// The unknown fields of an object and of a later version of it, where the later one's win.
+pub fn merge_more(earlier: str, later: str) -> str {
+    if earlier.len() == 0 || later.len() == 0 { return if later.len() > 0 { later.clone() } else { earlier.clone() } }
+    let kept: Map<str, str> = Map.new()
+    for text in [earlier.clone(), later.clone()] {
+        let fields = std.json.Cursor.new(std.bytes.of_str(text))
+        let read = try {
+            while fields.next_field()? is .Some(f) { kept.insert(std.text.from_utf8_lossy(f.key_raw), std.text.from_utf8_lossy(f.value.raw()?)) }
+        }
+        if read.is_err() { return later.clone() }
+    }
+    let out = std.bytes.Bytes.new()
+    out.push_byte('{')
+    for i in 0..kept.len() {
+        push_key(mut out, std.bytes.of_str(kept.keys_view()[i]), i == 0)
+        out.push_str(kept.values_view()[i])
+    }
+    out.push_byte('}')
+    out.into_str_lossy()
+}
+
+test "unknown fields come back where they were" {
+    let text = r#"{"id":"mm_1","newDoc":{"a":[1,2.50]},"nodes":{"root":{"id":"root","x":1,"files":[{"path":"a","y":"\"$more\":"}]}},"links":[]}"#
+    let tucked = tuck(text, .Doc)?
+    assert tucked.contains(r#""links":[],"$more":{"newDoc":{"a":[1,2.50]}}"#)
+    let back = std.json.Value.parse(untuck(tucked))?
+    assert std.json.encode(back.get("newDoc")?) == r#"{"a":[1,2.50]}"#
+    assert std.json.encode(back.get("nodes")?) == r#"{"root":{"id":"root","files":[{"path":"a","y":"\"$more\":"}],"x":1}}"#
+}
+
+test "a file without unknown fields stays as it is" {
+    let text = r#"{ "id": "mm_1", "links": [] }"#
+    assert tuck(text, .Doc)? == text
+}
+
+test "of two unknown fields with one name the later stays" {
+    assert merge_more(r#"{"a":1,"b":2}"#, r#"{"b":3,"c":4}"#) == r#"{"a":1,"b":3,"c":4}"#
+    assert merge_more("", r#"{"b":3}"#) == r#"{"b":3}"#
+}

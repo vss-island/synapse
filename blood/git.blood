@@ -1,0 +1,229 @@
+/// Asking git: the parts of src/watcher.ts that the tools use too.
+namespace synapse_server
+
+/// Tool, dependency, cache and build directories, which not every repo ignores. Only files git tracks count in these.
+pub fn fallback_segments() -> Vec<str> {
+    [
+        "node_modules", "dist", "build", ".next", "coverage", ".cache", ".DS_Store", ".gradle", ".idea", ".kotlin", ".venv", "__pycache__",
+        "target", ".turbo", ".svelte-kit", ".nuxt", ".astro", ".output", ".parcel-cache", "out", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+        ".tox", "DerivedData", "Pods",
+    ]
+}
+
+/// Run git in `dir`; "" when it fails (not a repo, no commits yet, nothing matched…).
+pub fn git(dir: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let cmd = std.sys.Command { args: args.clone(), cwd: dir.clone(), ..std.sys.command("git") }
+    let out: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    if out is .Some(o) { o.stdout.clone() } else { "" }
+}
+
+/// Output of git's `-z`: names as they are, each ending in NUL.
+pub fn nul_fields(out: str) -> Vec<str> { out.split("\u{0}").filter { p => p.len() > 0 } }
+
+/// Those of `paths` that git ignores.
+pub fn git_ignored(dir: str, paths: Vec<str>) -> Set<str> needs { std.sys.Process } {
+    let ignored: Set<str> = Set.new()
+    let from: u64 = 0
+    while from < paths.len() {
+        // git answers while it still reads, so no more goes in at once than fits in a pipe coming back.
+        let input = std.bytes.Bytes.new()
+        while from < paths.len() && (input.len() == 0 || input.len() + paths[from].len() < 8000) {
+            input.push_str(paths[from])
+            input.push_byte(0)
+            from += 1
+        }
+        let cmd = std.sys.Command { args: ["check-ignore", "--stdin", "-z"], cwd: dir.clone(), ..std.sys.command("git") }
+        let out: Option<std.sys.Output> = (try {
+            let child = std.sys.spawn_stdin(cmd)?
+            let wrote = try child.write_all(input.view_of())
+            let result = std.sys.PipeChild.close(move child)?
+            let _ = wrote
+            result
+        }).ok()
+        if out is .Some(o) { for p in nul_fields(o.stdout) { let _ = ignored.insert(p.clone()) } }
+    }
+    ignored
+}
+
+/// The paths git tracks inside the fallback segments, usually none. Empty outside a repo.
+pub fn tracked_in_fallback(dir: str) -> Vec<str> needs { std.sys.Process } {
+    let args: Vec<str> = ["ls-files", "-z", "--"]
+    for segment in fallback_segments() {
+        args.push(":(glob)**/$segment")
+        args.push(":(glob)**/$segment/**")
+    }
+    nul_fields(git(dir, args))
+}
+
+/// Those of `paths` that git lists with `args`.
+pub fn git_listed(dir: str, args: Vec<str>, paths: Vec<str>) -> Set<str> needs { std.sys.Process } {
+    let listed: Set<str> = Set.new()
+    let from: u64 = 0
+    while from < paths.len() {
+        // On the command line, so in chunks that stay under the system's limit.
+        let to = std.num.min(from + 1000, paths.len())
+        let all: Vec<str> = ["--literal-pathspecs"]
+        for a in args { all.push(a.clone()) }
+        all.push("-z")
+        all.push("--")
+        for i in from..to { all.push(paths[i].clone()) }
+        for p in nul_fields(git(dir, all)) { let _ = listed.insert(p.clone()) }
+        from = to
+    }
+    listed
+}
+
+/// Git worktrees inside `dir`, relative to it: their files belong to the sessions working there.
+pub fn nested_worktrees(dir: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } {
+    let real = std.sys.Fs.resolve(dir) ?? dir.clone()
+    let nested: Vec<str> = []
+    for line in git(dir, ["worktree", "list", "--porcelain"]).split("\n") {
+        if !line.starts_with("worktree ") { continue }
+        let rel = std.path.relative(real, line[9..line.len()].clone())
+        if rel.len() > 0 && rel != "." && rel != ".." && !rel.starts_with("../") { nested.push(rel) }
+    }
+    nested
+}
+
+/// For a worktree folder that is gone, so git can't say: the repository its path says it belongs to.
+fn worktree_parent(dir: str) -> Option<str> {
+    for mark in ["/.claude/worktrees/", "/.worktrees/"] {
+        let at: Option<u64> = (try dir.rfind(mark)).ok()
+        if at is .Some(i) && i > 0 && i + mark.len() < dir.len() { return .Some(dir[0..i].clone()) }
+    }
+    .None
+}
+
+/// The main checkout of the repository `dir` is in, the same for all of its worktrees.
+pub fn repo_root(dir: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let common = git(dir, ["rev-parse", "--git-common-dir"]).trim()
+    if common.len() > 0 {
+        let full = if std.path.is_abs(common) { common.clone() } else { std.path.join(dir, common) }
+        let resolved = std.sys.Fs.resolve(full) ?? std.path.normalize(full)
+        return .Some(if resolved.ends_with("/.git") { resolved[0..resolved.len() - 5].clone() } else { resolved })
+    }
+    match worktree_parent(dir) {
+        .Some(parent) => {
+            let root = repo_root(parent)
+            if root.is_some() { root } else { .Some(parent) }
+        }
+        .None => .None
+    }
+}
+
+/// The working tree `dir` is in, and the worktrees nested in it.
+pub fn checkout_at(dir: str) -> Option<Checkout> needs { std.sys.Fs, std.sys.Process } {
+    let lines = git(dir, ["rev-parse", "--show-toplevel", "--show-prefix"]).split("\n")
+    if lines.len() == 0 || lines[0].len() == 0 { return .None }
+    let nested = nested_worktrees(lines[0])
+    let prefix: str = if lines.len() > 1 { lines[1].clone() } else { "" }
+    .Some(Checkout { root: lines[0].clone(), prefix, nested: if nested.len() > 0 { .Some(nested) } else { .None } })
+}
+
+/// Editor and atomic-write temp files: `x~`, `.x.swp`, `x.tmp`, `x.tmp.<pid>.<hex>`, BSD `sed -i`'s `.!<pid>!x`.
+fn is_temp(path: str) -> bool {
+    if path.ends_with("~") || path.ends_with(".swp") || path.ends_with(".tmp") { return true }
+    let parts = path.split(".")
+    let n = parts.len()
+    if n >= 4 && parts[n - 3] == "tmp" && all_bytes(parts[n - 2], { c => std.text.is_ascii_digit(c) }) && all_bytes(parts[n - 1], { c => std.text.is_ascii_digit(c) || (c >= 'a' && c <= 'f') }) { return true }
+    for name in path.split("/") {
+        if !name.starts_with(".!") { continue }
+        let i: u64 = 2
+        while i < name.len() && std.text.is_ascii_digit(name.byte(i)) { i += 1 }
+        if i > 2 && i + 1 < name.len() && name.byte(i) == '!' { return true }
+    }
+    false
+}
+
+fn all_bytes(s: str, ok: (u8) -> bool) -> bool {
+    for i in 0..s.len() { if !ok(s.byte(i)) { return false } }
+    s.len() > 0
+}
+
+/// Paths never worth recording: git's own files, temp files and Synapse's data, plus common tool, cache and
+/// build directories unless git tracks the path.
+pub fn should_ignore(path: str, tracked: bool) -> bool {
+    let parts = path.split("/")
+    if parts.contains(".git") { return true }
+    if !tracked {
+        let fallback = fallback_segments()
+        for part in parts { if fallback.contains(part) { return true } }
+    }
+    if parts[0] == "data" && path.ends_with(".json") { return true }
+    is_temp(path)
+}
+
+test "temp files and tool folders aren't worth recording" {
+    for p in ["a~", ".a.swp", "x.tmp", "src/x.ts.tmp.123.ab12", "src/.!99!x.ts", ".git/index", "node_modules/a/b.js", "data/mm_1.json"] { assert should_ignore(p, false) }
+    for p in ["src/x.ts", "tmp/a.1", "x.tmp.12.zz", "distance/a.ts", "src/data/a.json"] { assert !should_ignore(p, false) }
+    assert !should_ignore("dist/keep.js", true)
+}
+
+/// `p`, named from the repository's root, as named from the workspace at `prefix`.
+fn from_workspace(prefix: str, p: str) -> str {
+    if prefix.len() == 0 { return p.clone() }
+    let rel = std.path.relative(prefix, p)
+    let shown = if rel.len() == 0 { "." } else { rel }
+    if p.ends_with("/") && !shown.ends_with("/") { "$shown/" } else { shown }
+}
+
+/// Uncommitted changes, relative to `dir`: see `inspectGitChanges` in src/watcher.ts.
+pub fn git_changes(dir: str) -> Vec<FileTouch> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { Fault } {
+    if !(std.sys.Fs.exists(dir) ?? false) { fail Fault { message: "Workspace path does not exist: ${printable(dir)}" } }
+    let shown = git(dir, ["rev-parse", "--show-prefix"])
+    let prefix: str = if shown.ends_with("\n") { shown[0..shown.len() - 1].clone() } else { shown }
+
+    // `added TAB removed TAB path`; a rename has no path there, and its old and new names follow as two more fields.
+    let stats: Map<str, str> = Map.new()
+    let records = git(dir, ["diff", "--numstat", "-z", "HEAD"]).split("\u{0}")
+    let i: u64 = 0
+    while i < records.len() {
+        let parts = records[i].split("\t")
+        i += 1
+        if parts.len() < 2 { continue }
+        let rest: Vec<str> = parts.slice(2, parts.len())
+        let path = std.text.join(rest, "\t")
+        if path.len() == 0 {
+            path = if i + 1 < records.len() { records[i + 1].clone() } else { "" }
+            i += 2
+        }
+        stats.insert(path, "+${parts[0]}/-${parts[1]} lines")
+    }
+
+    let changes: Vec<FileTouch> = []
+    let at = now()
+    // `XY path`; a rename or copy is followed by the name it came from.
+    let status = git(dir, ["status", "--porcelain", "-z"]).split("\u{0}")
+    let j: u64 = 0
+    while j < status.len() {
+        let record = status[j].clone()
+        j += 1
+        if record.len() < 4 { continue }
+        let code = record[0..2].clone()
+        let path = record[3..record.len()].clone()
+        let previous: Option<str> = .None
+        if code.contains("R") || code.contains("C") {
+            if j < status.len() { previous = .Some(status[j].clone()) }
+            j += 1
+        }
+        if should_ignore(path, code != "??") { continue }
+        let to = from_workspace(prefix, path)
+        let from: Option<str> = .None
+        if code.contains("R") && previous is .Some(p) { from = .Some(from_workspace(prefix, p)) }
+        let action = if code.contains("?") || code.contains("A") { "create" } else if code.contains("D") { "delete" } else { "modify" }
+        let changed = to.clone()
+        if from is .Some(old) {
+            if old.trim().len() == 0 { action = "create" } else if to.trim().len() == 0 {
+                action = "delete"
+                changed = old.clone()
+            } else { action = "rename" }
+        }
+        if changed.trim().len() == 0 { continue }
+        let stat: str = match stats.get_view_str(path) { .Some(s) => " ($s)", .None => "" }
+        changes.push(FileTouch {
+            action: action.clone(), previous_path: if action == "rename" { from.clone() } else { .None }, changes: .Some([]), path: changed,
+            lines: .None, symbols: .None, summary: .Some("Git $action$stat"), timestamp: at.clone(), source: .Some("git"),
+        })
+    }
+    changes
+}

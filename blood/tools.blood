@@ -1,0 +1,815 @@
+/// The tools that change a mindmap, as src/tools.ts has them. Those that only read are in read.blood.
+namespace synapse_server
+
+@derive(std.Json)
+pub struct SubStep { pub label: str, @std.Json(rename: "type") pub kind: str = "task", pub status: Option<str>, pub notes: Option<str> }
+@derive(std.Json)
+pub struct Step { pub label: str, @std.Json(rename: "type") pub kind: str = "task", pub status: Option<str>, pub notes: Option<str>, pub children: Option<Vec<SubStep>> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct CreateArgs { pub title: str, pub root_label: Option<str>, pub workspace_path: Option<str>, pub initial_plan: Option<Vec<Step>> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ChangeArgs { pub kind: str, pub symbol: str, pub previous_symbol: Option<str>, pub detail: Option<str> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct TouchArgs {
+    pub path: str
+    pub action: str = "modify"
+    pub previous_path: Option<str>
+    pub lines: Option<str>
+    pub symbols: Option<Vec<str>>
+    pub changes: Vec<ChangeArgs> = []
+    pub summary: Option<str>
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct LogArgs {
+    pub mindmap_id: str
+    pub node_id: Option<str>
+    pub create_child_node: Option<bool>
+    @std.Json(flatten: true)
+    pub touch: TouchArgs
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct AddArgs { pub mindmap_id: str, pub parent_id: str, pub label: str, @std.Json(rename: "type") pub kind: str = "task", pub status: Option<str>, pub notes: Option<str>, pub files: Option<Vec<TouchArgs>> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct StatusArgs { pub mindmap_id: str, pub node_id: str, pub status: str, pub notes: Option<str>, pub next_node_id: Option<str> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct UpdateArgs {
+    pub mindmap_id: str
+    pub node_id: str
+    pub label: Option<str>
+    @std.Json(rename: "type")
+    pub kind: Option<str>
+    pub status: Option<str>
+    pub notes: Option<str>
+    pub files: Option<Vec<TouchArgs>>
+    pub remove_files: Option<Vec<str>>
+    pub parent_id: Option<str>
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct LinkArgs { pub mindmap_id: str, @std.Json(rename: "from") pub source: str, pub to: str, pub label: str, pub style: Option<str>, pub notes: Option<str> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct UnlinkArgs { pub mindmap_id: str, pub link_id: Option<str>, @std.Json(rename: "from") pub source: Option<str>, pub to: Option<str>, pub label: Option<str> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct MapNode {
+    pub key: str
+    pub label: str
+    @std.Json(rename: "type")
+    pub kind: str = "component"
+    pub status: Option<str>
+    pub notes: Option<str>
+    pub files: Option<Vec<TouchArgs>>
+    pub parent_key: Option<str>
+}
+@derive(std.Json)
+pub struct MapLink { @std.Json(rename: "from") pub source: str, pub to: str, pub label: str, pub style: Option<str>, pub notes: Option<str> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct MapArgs { pub mindmap_id: str, pub parent_id: Option<str>, pub nodes: Vec<MapNode>, pub links: Option<Vec<MapLink>> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct PointArgs { pub text: str, pub instead_of: Option<str>, pub detail: Option<str>, pub node_id: Option<str> }
+@derive(std.Json)
+pub struct ToReadArgs { pub path: str, pub why: Option<str> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct HandoffArgs { pub mindmap_id: str, pub outcome: str, pub to_settle: Vec<PointArgs>, pub choices: Vec<PointArgs>, pub read_first: Vec<ToReadArgs> = [] }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct SyncArgs { pub mindmap_id: str, pub workspace_path: Option<str>, pub target_node_id: Option<str> }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RemoveArgs { pub mindmap_id: str, pub node_id: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct RenderArgs { pub mindmap_id: str, pub format: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct IdArgs { pub mindmap_id: str }
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct ListArgs { pub workspace_path: Option<str>, pub include_archived: bool = true }
+
+/// A node as a tool's reply names it. `key` is map_architecture's.
+@derive(std.Json)
+pub struct Ref {
+    @std.Json(omit_empty: true)
+    pub key: Option<str> = .None
+    pub id: str
+    pub label: str
+    @std.Json(rename: "type")
+    pub kind: str
+    pub parent: Option<str>
+    @std.Json(omit_empty: true)
+    pub status: Option<str>
+}
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Ack {
+    pub mindmap_id: str
+    pub summary: str
+    @std.Json(omit_empty: true)
+    pub nodes: Option<Vec<Ref>> = .None
+    @std.Json(omit_empty: true)
+    pub node: Option<Ref> = .None
+    @std.Json(omit_empty: true)
+    pub next: Option<Ref> = .None
+    @std.Json(omit_empty: true)
+    pub file_node: Option<Ref> = .None
+    @std.Json(omit_empty: true)
+    pub container_id: Option<str> = .None
+    @std.Json(omit_empty: true)
+    pub hint: Option<str> = .None
+}
+
+pub fn bad(message: str) -> Fault { Fault { message: message.clone() } }
+
+pub fn ref_of(n: Node) -> Ref { Ref { id: n.id.clone(), label: n.label.clone(), kind: n.kind.clone(), parent: n.parent.clone(), status: n.status.clone() } }
+
+pub fn node_at(doc: Doc, id: str, role: str) -> u64 fails { Fault } {
+    match doc.nodes.index_of_str_opt(id) { .Some(i) => i, .None => fail bad("$role \"$id\" not found.") }
+}
+
+/// Trimmed, and refused when that leaves nothing.
+fn label_of(s: str, what: str) -> str fails { Fault } {
+    let t = s.trim()
+    if t.len() == 0 { fail bad("Invalid input: $what is empty") }
+    t
+}
+
+pub fn known(ok: bool, value: str, what: str) fails { Fault } { if !ok { fail bad("Invalid input: \"$value\" is not a $what") } }
+
+/// Units of UTF-16, as JavaScript counts a string's length.
+pub fn length(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() {
+        let u: u32 = c
+        n += if u > 0xffff { 2 } else { 1 }
+    }
+    n
+}
+
+pub fn check_id(id: str) fails { Fault } { if !is_id(id) { fail bad("Invalid input: Ids may only contain letters, digits, _ and -") } }
+
+/// A node that isn't in the tree yet. Only tasks get a status; they start out planned.
+pub fn new_node(kind: str, label: str, parent: str, status: Option<str>, notes: Option<str>) -> Node needs { std.sys.Clock, std.sys.Random } fails { Fault } {
+    known(is_child_kind(kind), kind, "node type")?
+    let name = label_of(label, "label")?
+    let st: Option<str> = .None
+    if status is .Some(s) {
+        known(is_status(s), s, "status")?
+        if !is_task_kind(kind) { fail bad("\"$name\" is a $kind node; only plan/task/code nodes have a status.") }
+        st = .Some(s.clone())
+    } else if is_task_kind(kind) { st = .Some("planned") }
+    Node { kind: kind.clone(), status: st, parent: .Some(parent.clone()), id: new_id("n_", 6)?, label: name, notes: notes.clone(), files: [], children: [], updated_at: now() }
+}
+
+/// Add a node under its parent, and say where in `doc.nodes` it is.
+pub fn attach(mut doc: Doc, move node: Node) -> u64 fails { Fault } {
+    let p = node_at(doc, node.parent.clone() ?? "", "Parent node")?
+    let id = node.id.clone()
+    doc.nodes.with_value_mut(p) { parent => parent.children.push(id.clone()) }
+    doc.nodes.put(id.clone(), move node)
+}
+
+fn to_touch(a: TouchArgs) -> FileTouch needs { std.sys.Clock } fails { Fault } {
+    let action: view str = a.action
+    known(action == "read" || action == "create" || action == "modify" || action == "delete" || action == "rename", a.action, "file action")?
+    if action == "rename" && a.previous_path.is_none() { fail bad("Invalid input: A rename needs previousPath") }
+    if action == "read" && a.changes.len() > 0 { fail bad("Invalid input: A read can't have changes") }
+    let made: Vec<CodeChange> = []
+    for c in a.changes {
+        known(change_kinds().contains(c.kind), c.kind, "change kind")?
+        if c.kind == "rename" && c.previous_symbol.is_none() { fail bad("Invalid input: a rename needs previousSymbol") }
+        let previous_symbol: Option<str> = if c.kind == "rename" { .Some(label_of(c.previous_symbol.clone() ?? "", "previousSymbol")?) } else { .None }
+        made.push(CodeChange { kind: c.kind.clone(), previous_symbol, symbol: label_of(c.symbol, "symbol")?, detail: c.detail.clone() })
+    }
+    if a.previous_path is .Some(p) { let _ = label_of(p, "previousPath")? }
+    let previous_path: Option<str> = if action == "rename" { .Some(label_of(a.previous_path.clone() ?? "", "previousPath")?) } else { .None }
+    let changes: Option<Vec<CodeChange>> = if action == "read" { .None } else { .Some(made) }
+    FileTouch { action: a.action.clone(), previous_path, changes, path: label_of(a.path, "path")?, lines: a.lines.clone(), symbols: a.symbols.clone(), summary: a.summary.clone(), timestamp: now(), source: .None }
+}
+
+/// "2 add, 1 fix"
+pub fn tally(kinds: Vec<str>) -> str {
+    let parts: Vec<str> = []
+    for kind in change_kinds() {
+        let n = kinds.count({ k => k == kind })
+        if n > 0 { parts.push("$n $kind") }
+    }
+    std.text.join(parts, ", ")
+}
+
+fn create_mindmap(a: CreateArgs, mut todo: Todo) -> str needs { std.sys.Host } fails { Fault } {
+    let title = label_of(a.title, "title")?
+    let at = now()
+    let root = Node { kind: "root", status: .None, parent: .None, id: "root", label: match a.root_label { .Some(l) => label_of(l, "rootLabel")?, .None => title.clone() }, notes: .None, files: [], children: [], updated_at: at.clone() }
+    let nodes: Map<str, Node> = Map.new()
+    nodes.insert("root", move root)
+    let doc = Doc { id: new_id("mm_", 8)?, title: title.clone(), workspace_path: a.workspace_path.clone(), repo_path: .None, checkout: .None, saved_by: .None, created_at: at.clone(), updated_at: at.clone(), archived_at: .None, nodes, links: [], handoff: .None, activity_log: [] }
+    if a.workspace_path is .Some(dir) && dir.len() > 0 {
+        doc.repo_path = repo_root(dir)
+        doc.checkout = checkout_at(dir)
+    }
+    record(mut doc, "Created mindmap \"$title\"", .Some("root"))
+    let plan: Vec<Step> = a.initial_plan.clone() ?? []
+    for step in plan {
+        let n = new_node(step.kind, step.label, "root", step.status, step.notes)?
+        let id = n.id.clone()
+        let _ = attach(mut doc, move n)?
+        let subs: Vec<SubStep> = step.children.clone() ?? []
+        for sub in subs { let _ = attach(mut doc, new_node(sub.kind, sub.label, id, sub.status, sub.notes)?)? }
+    }
+    let refs: Vec<Ref> = []
+    for n in doc.nodes.values_view() { if n.kind != "root" { refs.push(ref_of(n)) } }
+    for r in refs { if r.status is .Some(s) && s != "planned" { record_status(mut doc, r.id, r.label, s) } }
+    save(mut doc)?
+    if a.workspace_path is .Some(dir) && collects_changes(doc) { todo.collect = .Some(Collect { id: doc.id.clone(), dir: dir.clone() }) }
+    reply(Ack { mindmap_id: doc.id.clone(), summary: "Created mindmap \"$title\" with ${refs.len()} node(s)", nodes: .Some(refs) })
+}
+
+fn record_status(mut doc: Doc, id: str, label: str, status: str) needs { std.sys.Clock } {
+    let message = if status == "in_progress" { "Started task \"$label\"" } else { "Task \"$label\" marked $status" }
+    record(mut doc, message, .Some(id.clone()), .Some(status.clone()))
+}
+
+pub fn reply(a: Ack) -> str { std.json.encode_pretty(a) }
+
+/// Send a workspace's file changes to a mindmap from now on.
+pub struct Collect { pub id: str, pub dir: str }
+
+/// What the server has to do about its watchers after a tool call.
+pub struct Todo {
+    pub collect: Option<Collect> = .None
+    /// Stop watching for this mindmap.
+    pub stop: Option<str> = .None
+}
+
+/// Change a mindmap. It's then the one the agent is working on, so its workspace's file changes go there.
+fn update_map(id: str, mut todo: Todo, mutate: (mut Doc) -> Result<Ack, Fault>) -> str needs { std.sys.Host } fails { Fault } {
+    check_id(id)?
+    let dir: Option<str> = .None
+    let ack = update(id, { mut doc =>
+        let r = mutate(mut doc)
+        if collects_changes(doc) { dir = doc.workspace_path.clone() }
+        r
+    })?
+    if dir is .Some(d) { todo.collect = .Some(Collect { id: id.clone(), dir: d.clone() }) }
+    reply(ack)
+}
+
+fn add_node(mut doc: Doc, a: AddArgs) -> Ack needs { std.sys.Clock, std.sys.Random } fails { Fault } {
+    let _ = node_at(doc, a.parent_id, "Parent node")?
+    let node = new_node(a.kind, a.label, a.parent_id, a.status, a.notes)?
+    let files: Vec<TouchArgs> = a.files.clone() ?? []
+    for f in files { node.files.push(to_touch(f)?) }
+    let r = ref_of(node)
+    let _ = attach(mut doc, move node)?
+    let summary = "Added ${r.kind} node \"${r.label}\""
+    record(mut doc, summary.clone(), .Some(r.id.clone()), a.status.clone())
+    Ack { mindmap_id: doc.id.clone(), summary, node: .Some(r) }
+}
+
+fn task_at(doc: Doc, id: str) -> u64 fails { Fault } {
+    let i = node_at(doc, id, "Node")?
+    let n: view Node = doc.nodes.values_view()[i]
+    if n.status.is_none() { fail bad("\"${n.label}\" is a ${n.kind} node; only plan/task/code nodes have a status.") }
+    i
+}
+
+fn set_status(mut doc: Doc, i: u64, status: str, notes: Option<str>) -> Ref needs { std.sys.Clock } {
+    let at = now()
+    doc.nodes.with_value_mut(i) { n =>
+        n.status = .Some(status.clone())
+        if notes.is_some() { n.notes = notes.clone() }
+        n.updated_at = at.clone()
+    }
+    ref_of(doc.nodes.values_view()[i])
+}
+
+const HANDOFF_HINT: str = "Every step is done. Call write_handoff now, so the user sees what is left for them to settle, what you chose without asking, and which files to read first."
+const BLOCKED_HINT: str = "If only the user can unblock this, call wait_for_answer with your question: they can answer it in the Synapse viewer."
+
+/// Whether the agent wrote a handoff that covers everything it started.
+fn handed_off(doc: Doc) -> bool {
+    let .Some(h) = doc.handoff else { return false }
+    for id in h.started_since ?? [] { if doc.nodes.contains_str(id) { return false } }
+    true
+}
+
+fn update_plan_status(mut doc: Doc, a: StatusArgs) -> Ack needs { std.sys.Clock } fails { Fault } {
+    known(is_status(a.status), a.status, "status")?
+    let i = task_at(doc, a.node_id)?
+    let next_at: Option<u64> = .None
+    if a.next_node_id is .Some(id) { next_at = .Some(task_at(doc, id)?) }
+    let node = set_status(mut doc, i, a.status, a.notes)
+    let summary = "Task \"${node.label}\" marked ${a.status}"
+    record(mut doc, summary.clone(), .Some(node.id.clone()), .Some(a.status.clone()))
+    let next: Option<Ref> = .None
+    if next_at is .Some(j) {
+        let r = set_status(mut doc, j, "in_progress", .None)
+        record_status(mut doc, r.id, r.label, "in_progress")
+        summary.push("; started \"${r.label}\"")
+        if j == i { node = r.clone() }
+        next = .Some(r)
+    }
+    let hint: Option<str> = if a.status == "blocked" { .Some(BLOCKED_HINT.clone()) } else if is_finished(doc) && !handed_off(doc) { .Some(HANDOFF_HINT.clone()) } else { .None }
+    Ack { mindmap_id: doc.id.clone(), summary, node: .Some(node), next, hint }
+}
+
+fn log_file_touch(mut doc: Doc, a: LogArgs) -> Ack needs { std.sys.Clock, std.sys.Random } fails { Fault } {
+    let touch = to_touch(a.touch)?
+    let i = touch_target(mut doc, a.node_id)?
+    let started = false
+    doc.nodes.with_value_mut(i) { n =>
+        upsert_touch(mut n, touch)
+        if (n.status.clone() ?? "") == "planned" {
+            n.status = .Some("in_progress")
+            started = true
+        }
+    }
+    let target = ref_of(doc.nodes.values_view()[i])
+    let lines: str = match touch.lines { .Some(l) => if l.len() > 0 { ":$l" } else { "" }, .None => "" }
+    let file_node: Option<Ref> = .None
+    if a.create_child_node ?? false { file_node = .Some(child_file(mut doc, i, touch, "${printable(touch.path)}$lines")?) }
+    let from_path: str = match touch.previous_path { .Some(p) => "${printable(p)} → ", .None => "" }
+    let count = tally(a.touch.changes.map({ c => c.kind.clone() }))
+    let counted = if count.len() > 0 { " ($count)" } else { "" }
+    let what = "[${std.text.ascii_upper_str(touch.action)}] $from_path${printable(touch.path)}$lines$counted"
+    let said: str = match touch.summary { .Some(s) => if s.len() > 0 { " — $s" } else { "" }, .None => "" }
+    let on = " (on \"${target.label}\")"
+    record(mut doc, "$what$said$on", .Some(target.id.clone()), .None, .Some(touch.path.clone()))
+    if started { record_status(mut doc, target.id, target.label, "in_progress") }
+    let stale: Vec<str> = []
+    for n in doc.nodes.values_view() {
+        if n.id != target.id && (n.status.clone() ?? "") == "in_progress" { stale.push("\"${n.label}\" (${n.id})") }
+    }
+    let hint: Option<str> = if stale.len() > 0 { .Some("Also in_progress: ${std.text.join(stale, ", ")}. Call update_plan_status if that work is done.") } else { .None }
+    Ack { mindmap_id: doc.id.clone(), summary: "$what$on", node: .Some(target), file_node, hint }
+}
+
+/// The visible file node under the touched one, made on first use.
+fn child_file(mut doc: Doc, parent: u64, touch: FileTouch, label: str) -> Ref needs { std.sys.Clock, std.sys.Random } fails { Fault } {
+    let at: Option<u64> = .None
+    let owner = doc.nodes.values_view()[parent].id.clone()
+    for id in doc.nodes.values_view()[parent].children {
+        let i = node_at(doc, id, "Node")?
+        let n: view Node = doc.nodes.values_view()[i]
+        if at.is_none() && n.kind == "file" && n.label.contains(printable(touch.path)) { at = .Some(i) }
+    }
+    let i = match at { .Some(i) => i, .None => attach(mut doc, new_node("file", label, owner, .None, .None)?)? }
+    doc.nodes.with_value_mut(i) { n =>
+        n.label = label.clone()
+        if touch.summary.is_some() { n.notes = touch.summary.clone() }
+        upsert_touch(mut n, touch)
+    }
+    ref_of(doc.nodes.values_view()[i])
+}
+
+/// `p` as an absolute path, like Node's path.resolve.
+pub fn full_path(p: str) -> str needs { std.sys.Fs } {
+    if std.path.is_abs(p) { return std.path.normalize(p) }
+    std.path.normalize(std.path.join(std.sys.Fs.resolve(".") ?? "/", p))
+}
+
+fn same_path(p: Option<str>, wanted: str) -> bool needs { std.sys.Fs } { if p is .Some(x) { full_path(x) == wanted } else { false } }
+
+struct Row { at: str, line: str }
+
+fn list_mindmaps(a: ListArgs) -> str needs { std.sys.Host } fails { Fault } {
+    std.sys.Fs.make_dir_all(data_dir()) catch { e => fail io_fault(e) }
+    let entries = std.sys.Fs.list(data_dir()) catch { e => fail io_fault(e) }
+    let rows: Vec<Row> = []
+    let broken: Vec<str> = []
+    let total: u64 = 0
+    let wanted: str = match a.workspace_path { .Some(p) => full_path(label_of(p, "workspacePath")?), .None => "" }
+    for e in entries {
+        if !e.name.ends_with(".json") || !(e.kind is .File) { continue }
+        let id: str = e.name[0..e.name.len() - 5]
+        match try read_doc(id) {
+            .Ok(.Some(d)) => {
+                total += 1
+                if !a.include_archived && d.archived_at.is_some() { continue }
+                let here = same_path(d.workspace_path, wanted) || same_path(d.repo_path, wanted)
+                if wanted.len() > 0 && !here { continue }
+                let mark = if d.archived_at.is_some() { ", archived" } else { "" }
+                rows.push(Row { at: d.updated_at.clone(), line: "• ${d.id}  –  \"${d.title}\" (${d.nodes.len()} nodes, updated ${d.updated_at}$mark)" })
+            }
+            .Ok(.None) => ()
+            .Err(f) => {
+                let why = f.message.strip_prefix("Mindmap \"$id\" ") ?? f.message.clone()
+                broken.push("• $id  –  $why")
+            }
+        }
+    }
+    rows.sort_by { x, y => std.text.cmp(y.at, x.at) }
+    let lines: Vec<str> = rows.map({ r => r.line.clone() })
+    broken.sort()
+    lines.append_move(move broken)
+    if lines.len() > 0 { return std.text.join(lines, "\n") }
+    if total > 0 { "No mindmaps match." } else { "No mindmaps yet." }
+}
+
+pub fn args<T: std.Json>(raw: str, tool: str) -> T fails { Fault } {
+    std.json.decode<T>(raw) catch { e => fail bad("Invalid input for $tool:\n${e.format()}") }
+}
+
+/// Touches given to a node, in order.
+fn touch_all(mut node: Node, files: Option<Vec<TouchArgs>>) needs { std.sys.Clock } fails { Fault } {
+    let given: Vec<TouchArgs> = files.clone() ?? []
+    let touches: Vec<FileTouch> = []
+    for f in given { touches.push(to_touch(f)?) }
+    for t in touches { upsert_touch(mut node, t) }
+}
+
+/// The node, for changing it; the root can't be.
+fn child_at(doc: Doc, id: str) -> u64 fails { Fault } {
+    let i = node_at(doc, id, "Node")?
+    if doc.nodes.values_view()[i].kind == "root" { fail bad("The root node can't be changed this way.") }
+    i
+}
+
+/// Becoming a task adds a status, leaving one drops it.
+fn retype(mut n: Node, kind: str) needs { std.sys.Clock } {
+    n.status = if !is_task_kind(kind) { .None } else if n.status.is_some() { n.status.clone() } else { .Some("planned") }
+    n.kind = kind.clone()
+    n.updated_at = now()
+}
+
+/// The status asked for, which only a task can have.
+fn status_for(kind: str, status: Option<str>, label: str) fails { Fault } {
+    let .Some(s) = status else { return }
+    known(is_status(s), s, "status")?
+    if !is_task_kind(kind) { fail bad("\"$label\" is a $kind node; only plan/task/code nodes have a status.") }
+}
+
+/// Move a node under a new parent, unless that would cut it off from the root.
+fn nest_under(mut doc: Doc, id: str, parent: str) fails { Fault } {
+    let label = doc.nodes.values_view()[node_at(doc, id, "Node")?].label.clone()
+    let at = parent.clone()
+    loop {
+        let n: view Node = doc.nodes.values_view()[node_at(doc, at, "Parent node")?]
+        let .Some(up) = n.parent else { break }
+        if up == id { fail bad("Can't nest \"$label\" under its own descendant \"${doc.nodes.values_view()[node_at(doc, parent, "Parent node")?].label}\".") }
+        at = up.clone()
+    }
+    let old = doc.nodes.values_view()[node_at(doc, id, "Node")?].parent.clone() ?? ""
+    if old == parent { return }
+    doc.nodes.with_value_mut(node_at(doc, old, "Parent node")?) { p => p.children.retain({ c => c != id }) }
+    doc.nodes.with_value_mut(node_at(doc, parent, "Parent node")?) { p => p.children.push(id.clone()) }
+    doc.nodes.with_value_mut(node_at(doc, id, "Node")?) { n => n.parent = .Some(parent.clone()) }
+}
+
+fn update_node(mut doc: Doc, a: UpdateArgs) -> Ack needs { std.sys.Clock } fails { Fault } {
+    let i = child_at(doc, a.node_id)?
+    let n = doc.nodes.values_view()[i].clone()
+    if a.kind is .Some(k) {
+        known(is_child_kind(k), k, "node type")?
+        if k != n.kind { retype(mut n, k) }
+    }
+    if a.label is .Some(l) { n.label = label_of(l, "label")? }
+    if a.notes.is_some() { n.notes = a.notes.clone() }
+    status_for(n.kind, a.status, n.label)?
+    if a.status.is_some() { n.status = a.status.clone() }
+
+    let drop: Vec<str> = []
+    for p in a.remove_files ?? [] { drop.push(label_of(p, "path")?) }
+    let missing: Vec<str> = []
+    for p in drop { if n.files.find_index({ f => f.path == p }).is_none() { missing.push(printable(p)) } }
+    if missing.len() > 0 { fail bad("\"${n.label}\" has no file touch for: ${std.text.join(missing, ", ")}.") }
+    let had = n.files.len()
+    n.files.retain({ f => !drop.contains(f.path) })
+    let removed = had - n.files.len()
+    touch_all(mut n, a.files)?
+    n.updated_at = now()
+    let label = n.label.clone()
+    let from = n.parent.clone() ?? ""
+    doc.nodes.with_value_mut(i) { old => old = n.clone() }
+
+    let moved = ""
+    if a.parent_id is .Some(parent) {
+        let p = node_at(doc, parent, "Parent node")?
+        if parent == a.node_id { fail bad("Can't nest \"$label\" under itself.") }
+        if parent != from { moved = ", moved under \"${doc.nodes.values_view()[p].label}\"" }
+        nest_under(mut doc, a.node_id, parent)?
+    }
+    let set: str = match a.status { .Some(s) => " → $s", .None => "" }
+    let gone = if removed > 0 { ", removed $removed file touch(es)" } else { "" }
+    let summary = "Updated node \"$label\"$set$moved$gone"
+    record(mut doc, summary.clone(), .Some(a.node_id.clone()), a.status.clone())
+    Ack { mindmap_id: doc.id.clone(), summary, node: .Some(ref_of(doc.nodes.values_view()[i])) }
+}
+
+fn upsert_link(mut doc: Doc, source: str, to: str, label: str, style: Option<str>, notes: Option<str>) needs { std.sys.Random } fails { Fault } {
+    let at = doc.links.find_index({ l => l.source == source && l.to == to && l.label == label })
+    if at is .Some(i) {
+        if style is .Some(s) { doc.links[i].style = s.clone() }
+        if notes.is_some() { doc.links[i].notes = notes.clone() }
+        return
+    }
+    doc.links.push(Link { id: new_id("l_", 6)?, source: source.clone(), to: to.clone(), label: label.clone(), style: style.clone() ?? "solid", notes: notes.clone() })
+}
+
+fn check_style(style: Option<str>) fails { Fault } { if style is .Some(s) { known(is_style(s), s, "line style")? } }
+
+fn link_nodes(mut doc: Doc, a: LinkArgs) -> Ack needs { std.sys.Clock, std.sys.Random } fails { Fault } {
+    check_style(a.style)?
+    let label = label_of(a.label, "label")?
+    let from = doc.nodes.values_view()[node_at(doc, a.source, "Source node")?].label.clone()
+    let to = doc.nodes.values_view()[node_at(doc, a.to, "Target node")?].label.clone()
+    upsert_link(mut doc, a.source, a.to, label, a.style, a.notes)?
+    let summary = "Linked \"$from\" ──[$label]──▶ \"$to\""
+    record(mut doc, summary.clone(), .Some(a.source.clone()))
+    Ack { mindmap_id: doc.id.clone(), summary }
+}
+
+fn label_at(doc: Doc, id: str) -> str { match doc.nodes.get_view_str(id) { .Some(n) => n.label.clone(), .None => id.clone() } }
+
+fn unlink_nodes(mut doc: Doc, a: UnlinkArgs) -> Ack needs { std.sys.Clock } fails { Fault } {
+    let one = a.link_id.is_some()
+    if if one { a.source.is_some() || a.to.is_some() || a.label.is_some() } else { a.source.is_none() || a.to.is_none() } {
+        fail bad("Invalid input: Give either linkId, or from and to with an optional label")
+    }
+    let link_id: str = a.link_id.clone() ?? ""
+    let source: str = a.source.clone() ?? ""
+    let to: str = a.to.clone() ?? ""
+    let label: Option<str> = match a.label { .Some(l) => .Some(label_of(l, "label")?), .None => .None }
+    let wanted: str = label.clone() ?? ""
+    let any = label.is_none()
+    let removed: Vec<Link> = doc.links.filter({ l => if one { l.id == link_id } else { l.source == source && l.to == to && (any || l.label == wanted) } })
+    if removed.len() == 0 {
+        let labeled: str = match label { .Some(l) => " labeled \"$l\"", .None => "" }
+        fail bad(if one { "No link \"$link_id\" found." } else { "No link from \"$source\" to \"$to\"$labeled found." })
+    }
+    doc.links.retain({ l => removed.find_index({ r => r.id == l.id }).is_none() })
+    let labels: Vec<str> = removed.map({ l => l.label.clone() })
+    let first = removed[0].source.clone()
+    let summary = "Unlinked \"${label_at(doc, first)}\" ──[${std.text.join(labels, ", ")}]──▶ \"${label_at(doc, removed[0].to)}\""
+    record(mut doc, summary.clone(), .Some(first))
+    Ack { mindmap_id: doc.id.clone(), summary }
+}
+
+/// The branch concepts go under by default: a mental-model component under the root, or a new one.
+fn hld_container(mut doc: Doc) -> str needs { std.sys.Clock, std.sys.Random } fails { Fault } {
+    for n in doc.nodes.values_view() {
+        let name = std.text.ascii_lower_str(n.label)
+        if n.kind == "component" && (n.parent.clone() ?? "") == "root" && (name.contains("mental model") || name.contains("hld") || name.contains("architecture")) { return n.id.clone() }
+    }
+    let node = new_node("component", "Code Mental Model (HLD)", "root", .None, .Some("High-level architecture, data flows, hypotheses, and design decisions"))?
+    let id = node.id.clone()
+    let _ = attach(mut doc, move node)?
+    id
+}
+
+/// The node a key stands for: one placed in this call, else an existing id.
+fn resolve(doc: Doc, by_key: Map<str, str>, key: str) -> Option<str> {
+    let id: str = by_key.get_cloned_str(key) ?? key.clone()
+    if doc.nodes.contains_str(id) { .Some(id) } else { .None }
+}
+
+fn map_architecture(mut doc: Doc, a: MapArgs) -> Ack needs { std.sys.Clock, std.sys.Random } fails { Fault } {
+    let links: Vec<MapLink> = a.links.clone() ?? []
+    for item in a.nodes { if item.key.len() == 0 { fail bad("Invalid input: a node's key is empty") } }
+    for l in links {
+        check_style(l.style)?
+        if l.source.len() == 0 || l.to.len() == 0 { fail bad("Invalid input: a link needs from and to") }
+        let _ = label_of(l.label, "label")?
+    }
+    let container = match a.parent_id {
+        .Some(id) => {
+            let _ = node_at(doc, id, "Parent node")?
+            id.clone()
+        }
+        .None => hld_container(mut doc)?
+    }
+    // Keys may name new nodes in this batch or existing node ids.
+    let by_key: Map<str, str> = Map.new()
+    let placed: Vec<str> = []
+    let changed: Vec<str> = []
+    for item in a.nodes {
+        known(is_child_kind(item.kind), item.kind, "node type")?
+        let label = label_of(item.label, "label")?
+        status_for(item.kind, item.status, label)?
+        let id = ""
+        if resolve(doc, by_key, item.key) is .Some(existing) {
+            let i = child_at(doc, existing)?
+            let n = doc.nodes.values_view()[i].clone()
+            if n.kind != item.kind { retype(mut n, item.kind) }
+            n.label = label
+            if item.notes.is_some() { n.notes = item.notes.clone() }
+            let before = n.status.clone() ?? ""
+            if item.status.is_some() { n.status = item.status.clone() }
+            touch_all(mut n, item.files)?
+            if (n.status.clone() ?? "") != before { changed.push(existing.clone()) }
+            doc.nodes.with_value_mut(i) { old => old = n.clone() }
+            id = existing.clone()
+        } else {
+            let n = new_node(item.kind, label, container, item.status, item.notes)?
+            for f in item.files ?? [] { n.files.push(to_touch(f)?) }
+            id = n.id.clone()
+            if n.status is .Some(s) && s != "planned" { changed.push(id.clone()) }
+            let _ = attach(mut doc, move n)?
+        }
+        by_key.insert(item.key.clone(), id.clone())
+        placed.push(id)
+    }
+    for i in 0..placed.len() {
+        let parent = container.clone()
+        if a.nodes[i].parent_key is .Some(key) && key.len() > 0 && resolve(doc, by_key, key) is .Some(p) { parent = p.clone() }
+        if parent != placed[i] { nest_under(mut doc, placed[i], parent)? }
+    }
+    let count: u64 = 0
+    for l in links {
+        if resolve(doc, by_key, l.source) is .Some(from) && resolve(doc, by_key, l.to) is .Some(to) {
+            upsert_link(mut doc, from, to, l.label.trim(), l.style, l.notes)?
+            count += 1
+        }
+    }
+    let summary = "Mapped HLD mental model: ${a.nodes.len()} node(s), $count flow link(s)"
+    record(mut doc, summary.clone(), .Some(container.clone()))
+    for id in changed {
+        let r = ref_of(doc.nodes.values_view()[node_at(doc, id, "Node")?])
+        if r.status is .Some(s) { record_status(mut doc, r.id, r.label, s) }
+    }
+    let refs: Vec<Ref> = []
+    for i in 0..by_key.len() {
+        let r = ref_of(doc.nodes.values_view()[node_at(doc, by_key.values_view()[i], "Node")?])
+        r.key = .Some(by_key.keys_view()[i].clone())
+        refs.push(r)
+    }
+    Ack { mindmap_id: doc.id.clone(), summary, container_id: .Some(container), nodes: .Some(refs) }
+}
+
+/// One line of a handoff: longer than this belongs in a node's notes.
+fn line_of(s: str, what: str) -> str fails { Fault } {
+    let t = label_of(s, what)?
+    if length(t) > 300 { fail bad("Invalid input: $what is longer than 300 characters") }
+    t
+}
+
+fn points(doc: Doc, given: Vec<PointArgs>, what: str, choices: bool) -> Vec<Point> fails { Fault } {
+    if given.len() > 20 { fail bad("Invalid input: $what has more than 20 items") }
+    let out: Vec<Point> = []
+    for p in given {
+        let detail: Option<str> = .None
+        if p.detail is .Some(d) {
+            if length(d.trim()) > 1000 { fail bad("Invalid input: a detail in $what is longer than 1000 characters") }
+            detail = .Some(d.trim())
+        }
+        let instead_of: Option<str> = .None
+        if choices && p.instead_of is .Some(o) { instead_of = .Some(line_of(o, "insteadOf")?) }
+        out.push(Point { text: line_of(p.text, "a text in $what")?, instead_of, detail, node_id: p.node_id.clone() })
+    }
+    for p in out { if p.node_id is .Some(id) { let _ = node_at(doc, id, "Node")? } }
+    out
+}
+
+fn write_handoff(mut doc: Doc, a: HandoffArgs) -> Ack needs { std.sys.Clock } fails { Fault } {
+    if a.read_first.len() > 10 { fail bad("Invalid input: readFirst has more than 10 items") }
+    let read_first: Vec<ToRead> = []
+    for r in a.read_first {
+        let why: Option<str> = match r.why { .Some(w) => .Some(line_of(w, "why")?), .None => .None }
+        read_first.push(ToRead { path: label_of(r.path, "path")?, why })
+    }
+    let handoff = Handoff { written_at: now(), outcome: line_of(a.outcome, "outcome")?, to_settle: points(doc, a.to_settle, "toSettle", false)?, choices: points(doc, a.choices, "choices", true)?, read_first, started_since: .None }
+    doc.handoff = .Some(handoff)
+    let summary = "Wrote the handoff: ${a.to_settle.len()} to settle, ${a.choices.len()} chosen without asking"
+    record(mut doc, summary.clone(), .Some("root"))
+    let open: Vec<str> = []
+    for n in doc.nodes.values_view() { if n.status is .Some(s) && s != "completed" { open.push("\"${n.label}\" (${n.id})") } }
+    let hint: Option<str> = if open.len() > 0 { .Some("The user sees it once every step is completed. Still open: ${std.text.join(open, ", ")}.") } else { .None }
+    Ack { mindmap_id: doc.id.clone(), summary, hint }
+}
+
+fn sync_git_status(a: SyncArgs, mut todo: Todo) -> str needs { std.sys.Host } fails { Fault } {
+    check_id(a.mindmap_id)?
+    let loaded = load(a.mindmap_id)?
+    if a.target_node_id is .Some(id) { let _ = node_at(loaded, id, "Node")? }
+    let given: str = a.workspace_path.clone() ?? ""
+    let dir = if given.len() > 0 { given } else { loaded.workspace_path.clone() ?? "" }
+    if dir.len() == 0 { dir = full_path(".") }
+    // Ask git before taking the mindmap's lock, which is only held for quick changes.
+    let changes = git_changes(dir)?
+    if changes.len() == 0 { return "No uncommitted git changes detected in ${printable(dir)}." }
+    let repo = repo_root(dir)
+    let checkout = checkout_at(dir)
+    update_map(a.mindmap_id, mut todo, { mut doc =>
+        try {
+            // The target may have been removed while git ran.
+            if a.target_node_id is .Some(id) { let _ = node_at(doc, id, "Node")? }
+            doc.workspace_path = .Some(dir.clone())
+            doc.repo_path = repo.clone()
+            // The same tree keeps what a newer version of Synapse noted about it.
+            let more = if doc.checkout is .Some(old) && checkout is .Some(new) && old.root == new.root { old.more.clone() } else { "" }
+            doc.checkout = match checkout { .Some(c) => .Some(Checkout { more, ..c.clone() }), .None => .None }
+            let i = touch_target(mut doc, a.target_node_id)?
+            doc.nodes.with_value_mut(i) { n => for c in changes { upsert_touch(mut n, c) } }
+            let r = ref_of(doc.nodes.values_view()[i])
+            let summary = "Synced ${changes.len()} changed file(s) from git status into \"${r.label}\""
+            record(mut doc, summary.clone(), .Some(r.id.clone()))
+            Ack { mindmap_id: doc.id.clone(), summary, node: .Some(r) }
+        }
+    })?
+}
+
+fn remove_node(mut doc: Doc, a: RemoveArgs) -> Ack needs { std.sys.Clock } fails { Fault } {
+    if a.node_id == "root" { fail bad("Cannot remove the root node. Delete the entire mindmap instead.") }
+    let i = child_at(doc, a.node_id)?
+    let label = doc.nodes.values_view()[i].label.clone()
+    let parent = node_at(doc, doc.nodes.values_view()[i].parent.clone() ?? "", "Node")?
+    let removed: Vec<str> = []
+    // Depth first, each node before its children.
+    let stack: Vec<str> = [a.node_id.clone()]
+    while stack.try_pop() is .Some(id) {
+        if doc.nodes.get_view_str(id) is .Some(n) {
+            let k = n.children.len()
+            while k > 0 {
+                k -= 1
+                stack.push(n.children[k].clone())
+            }
+        }
+        removed.push(id)
+    }
+    doc.nodes.with_value_mut(parent) { p => p.children.retain({ c => c != a.node_id }) }
+    for id in removed { let _ = doc.nodes.shift_remove(id) }
+    doc.links.retain({ l => !removed.contains(l.source) && !removed.contains(l.to) })
+    let summary = "Removed node \"$label\" (${removed.len()} node(s))"
+    record(mut doc, summary.clone(), .None, .None, .None, .Some(removed))
+    Ack { mindmap_id: doc.id.clone(), summary }
+}
+
+/// Run a tool and return its text. `wait_for_answer` isn't here: it waits, so the server has it (questions.blood).
+pub fn run_tool(name: str, raw: str, mut todo: Todo) -> str needs { std.sys.Host } fails { Fault } {
+    match name {
+        "create_mindmap" => create_mindmap(args<CreateArgs>(raw, name)?, mut todo)?
+        "add_node" => {
+            let a = args<AddArgs>(raw, name)?
+            update_map(a.mindmap_id, mut todo, { mut doc => try add_node(mut doc, a) })?
+        }
+        "update_node" => {
+            let a = args<UpdateArgs>(raw, name)?
+            update_map(a.mindmap_id, mut todo, { mut doc => try update_node(mut doc, a) })?
+        }
+        "link_nodes" => {
+            let a = args<LinkArgs>(raw, name)?
+            update_map(a.mindmap_id, mut todo, { mut doc => try link_nodes(mut doc, a) })?
+        }
+        "unlink_nodes" => {
+            let a = args<UnlinkArgs>(raw, name)?
+            update_map(a.mindmap_id, mut todo, { mut doc => try unlink_nodes(mut doc, a) })?
+        }
+        "map_architecture" => {
+            let a = args<MapArgs>(raw, name)?
+            update_map(a.mindmap_id, mut todo, { mut doc => try map_architecture(mut doc, a) })?
+        }
+        "update_plan_status" => {
+            let a = args<StatusArgs>(raw, name)?
+            update_map(a.mindmap_id, mut todo, { mut doc => try update_plan_status(mut doc, a) })?
+        }
+        "write_handoff" => {
+            let a = args<HandoffArgs>(raw, name)?
+            update_map(a.mindmap_id, mut todo, { mut doc => try write_handoff(mut doc, a) })?
+        }
+        "log_file_touch" => {
+            let a = args<LogArgs>(raw, name)?
+            update_map(a.mindmap_id, mut todo, { mut doc => try log_file_touch(mut doc, a) })?
+        }
+        "sync_git_status" => sync_git_status(args<SyncArgs>(raw, name)?, mut todo)?
+        "remove_node" => {
+            let a = args<RemoveArgs>(raw, name)?
+            update_map(a.mindmap_id, mut todo, { mut doc => try remove_node(mut doc, a) })?
+        }
+        "get_mindmap" => {
+            let a = args<IdArgs>(raw, name)?
+            check_id(a.mindmap_id)?
+            document_json(load(a.mindmap_id)?)
+        }
+        "get_plan_summary" => {
+            let a = args<IdArgs>(raw, name)?
+            check_id(a.mindmap_id)?
+            plan_summary(load(a.mindmap_id)?)
+        }
+        "render_mindmap" => {
+            let a = args<RenderArgs>(raw, name)?
+            check_id(a.mindmap_id)?
+            render(a)?
+        }
+        "delete_mindmap" => {
+            let a = args<IdArgs>(raw, name)?
+            check_id(a.mindmap_id)?
+            todo.stop = .Some(a.mindmap_id.clone())
+            remove(a.mindmap_id)?
+            reply(Ack { mindmap_id: a.mindmap_id.clone(), summary: "Mindmap \"${a.mindmap_id}\" deleted." })
+        }
+        "list_mindmaps" => list_mindmaps(args<ListArgs>(raw, name)?)?
+        _ => fail bad("Unknown tool \"$name\".")
+    }
+}

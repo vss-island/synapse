@@ -16,7 +16,7 @@ fn merge_changes(prev: Option<Vec<CodeChange>>, next: Option<Vec<CodeChange>>) -
         match merged.find_index({ m => m.kind == c.kind && m.symbol == c.symbol }) {
             .Some(i) => {
                 let detail = or(c.detail, merged[i].detail)
-                merged[i] = CodeChange { kind: c.kind.clone(), previous_symbol: c.previous_symbol.clone(), symbol: c.symbol.clone(), detail }
+                merged[i] = CodeChange { kind: c.kind.clone(), previous_symbol: or(c.previous_symbol, merged[i].previous_symbol), symbol: c.symbol.clone(), detail, more: merge_more(merged[i].more, c.more) }
             }
             .None => merged.push(c.clone())
         }
@@ -31,13 +31,14 @@ pub fn combine(prev: FileTouch, next: FileTouch) -> FileTouch {
     let next_auto = is_auto(next)
     let summary = if prev_auto && next_auto { or(next.summary, prev.summary) } else if prev_auto { next.summary.clone() } else if next_auto { prev.summary.clone() } else { or(next.summary, prev.summary) }
     let source: Option<str> = if prev_auto && next_auto { or(next.source, prev.source) } else { .None }
+    let more = merge_more(prev.more, next.more)
     if next.action == "read" && prev.action != "read" {
-        if prev_auto && !next_auto { return FileTouch { summary, source, ..prev.clone() } }
-        return prev.clone()
+        if prev_auto && !next_auto { return FileTouch { summary, source, more, ..prev.clone() } }
+        return FileTouch { more, ..prev.clone() }
     }
     let lines = or(next.lines, prev.lines)
     let symbols = or(next.symbols, prev.symbols)
-    if prev.action == "read" { return FileTouch { lines, symbols, summary, source, ..next.clone() } }
+    if prev.action == "read" { return FileTouch { lines, symbols, summary, source, more, ..next.clone() } }
     let action = next.action.clone()
     let previous_path = next.previous_path.clone()
     if next.action == "modify" && (prev.action == "create" || prev.action == "rename") {
@@ -46,7 +47,7 @@ pub fn combine(prev: FileTouch, next: FileTouch) -> FileTouch {
     }
     FileTouch {
         action, previous_path, changes: .Some(merge_changes(prev.changes, next.changes)), path: next.path.clone(),
-        lines, symbols, summary, timestamp: next.timestamp.clone(), source,
+        lines, symbols, summary, timestamp: next.timestamp.clone(), source, more,
     }
 }
 

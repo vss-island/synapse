@@ -1,0 +1,276 @@
+/// Questions an agent is waiting for the user to answer: src/questions.ts. The viewer stores the answer in
+/// `<mindmapId>.questions`, and every change to that file is made under the mindmap's lock.
+namespace synapse_server
+
+/// How long one call waits. Some clients cut calls off at 60 s and ignore progress, so it stays under that.
+const WAIT_MS: i64 = 50_000
+/// Claude Code lets a call run for hours, and moves it to the background after 2 minutes.
+const CLAUDE_CODE_WAIT_MS: i64 = 1_500_000
+/// How long a question stays open between two calls, for the agent to call again.
+const GRACE_MS: i64 = 20_000
+const PROGRESS_MS: i64 = 20_000
+pub const POLL_MS: i64 = 300
+
+const NO_ANSWER_YET: str = "No answer yet. The question is still open: don't assume an answer, and don't ask it again another way. Do any work that doesn't depend on it, then call wait_for_answer again with the same mindmapId, nodeId and question; do that soon, because the user can only answer while you're waiting. After about 30 minutes in total, end your turn and tell the user in chat what you're waiting for."
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Question {
+    pub id: str
+    pub text: str
+    /// The server waiting, while one of its calls is, and which call asked last.
+    @std.Json(omit_empty: true)
+    pub pid: Option<u64>
+    pub call: str
+    /// When nobody is waiting any more, unless another call extends it.
+    pub until: str
+    @std.Json(omit_empty: true)
+    pub answer: Option<str>
+    @std.Json(omit_empty: true)
+    pub delivered_at: Option<str>
+    /// The task's last question whose answer was delivered.
+    @std.Json(omit_empty: true)
+    pub previous: Option<str>
+    /// Fields a newer version wrote: see extras.blood.
+    @std.Json(rename: "$$more", omit_empty: true, raw: true)
+    pub more: str = ""
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct AskArgs { mindmap_id: str, node_id: str, question: str }
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct Answered {
+    mindmap_id: str
+    node_id: str
+    answered: bool
+    summary: str
+    @std.Json(omit_empty: true)
+    answer: Option<str>
+}
+
+/// A call to wait_for_answer that hasn't returned yet.
+pub struct Wait {
+    pub call_id: mcp.CallId
+    pub mindmap_id: str
+    pub node_id: str
+    /// This call, in the questions file.
+    priv call: str
+    priv question_id: str
+    priv started_at: i64
+    priv reported_at: i64
+    priv wait_ms: i64
+    /// When the mindmap's file last changed, as far as this call has seen. It can be big, so it's only read then.
+    priv seen_ns: i64 = 0
+    pub cancelled: bool = false
+}
+
+/// What asking came to.
+enum Asked { Open { id: str }, Moved }
+
+fn questions_file(id: str) -> str needs { std.sys.Env } { std.path.join(data_dir(), "$id.questions") }
+
+/// None if the file is missing or damaged: then nobody is waiting.
+fn read_questions(id: str) -> Map<str, Question> needs { std.sys.Fs, std.sys.Env } {
+    let raw = std.sys.Fs.read_text(questions_file(id)) ?? ""
+    if raw.len() == 0 { return Map.new() }
+    let read: Option<Map<str, Question>> = (try { std.json.decode<Map<str, Question>>(tuck(raw, .Question, true)?)? }).ok()
+    read ?? Map.new()
+}
+
+fn write_questions(id: str, questions: Map<str, Question>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Random } fails { Fault } {
+    let file = questions_file(id)
+    if questions.len() == 0 {
+        let _ = try std.sys.Fs.remove(file)
+        return
+    }
+    let tmp = "$file.${std.sys.Process.pid()}.${new_id("", 12)?}.tmp"
+    let text = untuck(std.json.encode(questions))
+    try {
+        std.sys.write_text(tmp, text)?
+        std.sys.Fs.rename(tmp, file)?
+    } catch {
+        e => {
+            let _ = try std.sys.Fs.remove(tmp)
+            fail io_fault(e)
+        }
+    }
+}
+
+/// Whether the agent is still there for an answer: the question hasn't run out, and if a call is waiting on it,
+/// that call's server is running. Times from `now` compare as text.
+fn is_waiting(q: Question) -> bool needs { std.sys.Clock, std.sys.Process } {
+    if now() >= q.until { return false }
+    match q.pid { .Some(pid) => is_running(pid), .None => true }
+}
+
+fn after(ms: i64) -> str needs { std.sys.Clock } { iso(now_ms() + ms) }
+
+/// The task's status, or `.None` for a node that isn't there or isn't a task.
+fn task_status(doc: Doc, node_id: str) -> Option<str> {
+    match doc.nodes.get_view_str(node_id) { .Some(n) => n.status.clone(), .None => .None }
+}
+
+/// Block a task on a question. Asking the same question again goes on waiting for it, keeping an answer sent
+/// in between. `.Err` when it can't be asked; otherwise a wait, or the answer that there is nothing to wait for.
+pub fn begin_wait(call_id: mcp.CallId, raw: str, client: str, mut todo: Todo) -> Result<Wait, str> needs { std.sys.Host } fails { Fault } {
+    let a = args<AskArgs>(raw, "wait_for_answer")?
+    check_id(a.mindmap_id)?
+    let text = a.question.trim()
+    if text.len() == 0 || length(text) > 4000 { fail bad("Invalid input for wait_for_answer: question must have 1 to 4000 characters") }
+    let doc = load(a.mindmap_id)?
+    if collects_changes(doc) && doc.workspace_path is .Some(dir) { todo.collect = .Some(Collect { id: doc.id.clone(), dir: dir.clone() }) }
+
+    let call = new_id("", 21)?
+    let wait_ms = if client == "claude-code" { CLAUDE_CODE_WAIT_MS } else { WAIT_MS }
+    let until = after(wait_ms + GRACE_MS)
+    let asked = update(a.mindmap_id, { mut d => try ask(mut d, a.node_id, text, call, until) })?
+    match asked {
+        .Open(id) => {
+            let at = now_ms()
+            .Ok(Wait { call_id, mindmap_id: a.mindmap_id.clone(), node_id: a.node_id.clone(), call, question_id: id.clone(), started_at: at, reported_at: at, wait_ms })
+        }
+        .Moved => .Err(withdrawn(a.mindmap_id, a.node_id))
+    }
+}
+
+fn ask(mut doc: Doc, node_id: str, text: str, call: str, until: str) -> Asked needs { std.sys.Host } fails { Fault } {
+    let i = node_at(doc, node_id, "Node")?
+    let node = ref_of(doc.nodes.values_view()[i])
+    let notes: str = doc.nodes.values_view()[i].notes.clone() ?? ""
+    let .Some(status) = node.status else { fail bad("\"${node.label}\" is a ${node.kind} node; only plan/task/code nodes can wait for an answer.") }
+    let questions = read_questions(doc.id)
+    let opened: Option<Question> = .None
+    let previous: Option<str> = .None
+    if questions.get_cloned_str(node_id) is .Some(before) {
+        let asked = before.text == text && before.delivered_at.is_none()
+        if asked && status != "blocked" && is_waiting(before) {
+            let _ = questions.shift_remove(node_id.clone())
+            write_questions(doc.id, questions)?
+            return .Moved
+        }
+        // Still the question this task is blocked on, however long ago the last call ended: an answer already
+        // sent to it is the user's, and goes to this call.
+        if asked && status == "blocked" && notes == text { opened = .Some(before.clone()) }
+        previous = if before.delivered_at.is_some() { .Some(before.id.clone()) } else { before.previous.clone() }
+    }
+    let pid = std.sys.Process.pid().to_u64()
+    let question = match opened {
+        .Some(q) => Question { call: call.clone(), pid: .Some(pid), until: until.clone(), ..q.clone() }
+        .None => Question { id: new_id("q_", 10)?, text: text.clone(), pid: .Some(pid), call: call.clone(), until: until.clone(), answer: .None, delivered_at: .None, previous }
+    }
+    let id = question.id.clone()
+    questions.insert(node_id.clone(), question)
+    write_questions(doc.id, questions)?
+    // Carrying on changes nothing in the mindmap, so its "last updated" stays put.
+    if status != "blocked" || notes != text {
+        let _ = set_status(mut doc, i, "blocked", .Some(text.clone()))
+        record(mut doc, "Task \"${node.label}\" is waiting for your answer", .Some(node_id.clone()), .Some("blocked"))
+    }
+    .Open { id }
+}
+
+fn said(w: Wait, summary: str, answer: Option<str> = .None) -> str {
+    std.json.encode_pretty(Answered { mindmap_id: w.mindmap_id.clone(), node_id: w.node_id.clone(), answered: answer.is_some(), summary: summary.clone(), answer: answer.clone() })
+}
+
+fn withdrawn(mindmap_id: str, node_id: str) -> str {
+    std.json.encode_pretty(Answered {
+        mindmap_id: mindmap_id.clone(), node_id: node_id.clone(), answered: false, answer: .None,
+        summary: "Stopped waiting: the task is no longer blocked, or was removed, or another call is waiting on it. Check the mindmap before going on.",
+    })
+}
+
+/// Seconds gone and in all, when it's time to tell the client.
+pub fn progress_of(mut w: Wait) -> Option<(i64, i64)> needs { std.sys.Clock } {
+    let at = now_ms()
+    if at - w.reported_at < PROGRESS_MS { return .None }
+    w.reported_at = at
+    .Some(((at - w.started_at + 500) / 1000, w.wait_ms / 1000))
+}
+
+/// Look whether the wait is over, and return the reply if so. A wait that fails must not leave its question open:
+/// this server is still running, so the viewer would go on offering to answer it.
+pub fn look(mut w: Wait) -> Option<Result<str, Fault>> needs { std.sys.Host } {
+    match try look_once(mut w) {
+        .Ok(.Some(text)) => .Some(.Ok(text.clone()))
+        .Ok(.None) => .None
+        .Err(f) => {
+            let questions = read_questions(w.mindmap_id)
+            let mine = match questions.get_view_str(w.node_id) { .Some(q) => q.call == w.call, .None => false }
+            if mine {
+                let _ = questions.shift_remove(w.node_id.clone())
+                let _ = try write_questions(w.mindmap_id, questions)
+            }
+            .Some(.Err(f.clone()))
+        }
+    }
+}
+
+fn look_once(mut w: Wait) -> Option<str> needs { std.sys.Host } fails { Fault } {
+    let questions = read_questions(w.mindmap_id)
+    let answered = false
+    match questions.get_view_str(w.node_id) {
+        .Some(q) => {
+            if q.id != w.question_id || q.call != w.call { return .Some(withdrawn(w.mindmap_id, w.node_id)) }
+            answered = q.answer.is_some()
+        }
+        .None => return .Some(withdrawn(w.mindmap_id, w.node_id))
+    }
+    let st: Option<std.sys.Stat> = (try std.sys.Fs.stat(mindmap_file(w.mindmap_id))).ok()
+    let moved = st.is_none()
+    if st is .Some(s) && s.modified.ns != w.seen_ns {
+        w.seen_ns = s.modified.ns
+        let doc = load(w.mindmap_id)?
+        moved = (task_status(doc, w.node_id) ?? "") != "blocked"
+    }
+    let done = moved || w.cancelled || now_ms() - w.started_at >= w.wait_ms
+    if !done && !answered { return .None }
+    // A task that moved on is no longer asking. A cancelled agent may yet ask again.
+    let grace = if moved { 0 } else { GRACE_MS }
+    let gone = !(std.sys.Fs.exists(mindmap_file(w.mindmap_id)) ?? false)
+    let answer: Option<str> = if gone { .None } else { update(w.mindmap_id, { mut doc => try settle(mut doc, w, grace) })? }
+    if answer.is_some() { return .Some(said(w, "The user answered in the Synapse viewer. The task is in_progress again.", answer)) }
+    if w.cancelled { return .Some(said(w, "The wait was cancelled.")) }
+    .Some(if moved { withdrawn(w.mindmap_id, w.node_id) } else { said(w, NO_ANSWER_YET) })
+}
+
+/// End a call: hand over the answer if there is one and it can still be delivered, putting the task back in
+/// progress; otherwise leave the question, and any answer to it, open for `grace` ms.
+fn settle(mut doc: Doc, w: Wait, grace: i64) -> Option<str> needs { std.sys.Host } fails { Fault } {
+    let questions = read_questions(doc.id)
+    let .Some(q) = questions.get_cloned_str(w.node_id) else { return .None }
+    if q.id != w.question_id || q.call != w.call { return .None }
+    if q.answer is .Some(answer) && !w.cancelled && (task_status(doc, w.node_id) ?? "") == "blocked" && is_waiting(q) {
+        questions.insert(w.node_id.clone(), Question { delivered_at: .Some(now()), ..q.clone() })
+        write_questions(doc.id, questions)?
+        let node = set_status(mut doc, node_at(doc, w.node_id, "Node")?, "in_progress", .None)
+        record(mut doc, "Your answer reached the agent for \"${node.label}\": ${preview(answer)}", .Some(w.node_id.clone()), .Some("in_progress"))
+        return .Some(answer.clone())
+    }
+    // No call is waiting now, so the grace period no longer depends on this process.
+    questions.insert(w.node_id.clone(), Question { pid: .None, until: after(grace), ..q.clone() })
+    write_questions(doc.id, questions)?
+    .None
+}
+
+/// At most 200 characters, as JavaScript counts them, without cutting one in half.
+fn preview(text: str) -> str {
+    if length(text) <= 200 { return text.clone() }
+    let out = ""
+    let n: u64 = 0
+    for c in text.chars() {
+        let u: u32 = c
+        n += if u > 0xffff { 2 } else { 1 }
+        if n > 199 { break }
+        out.push_char(c)
+    }
+    "$out…"
+}
+
+test "a long answer is cut for the activity log" {
+    assert preview("🔑 ok") == "🔑 ok"
+    assert length(preview("🔑".repeat(150))) == 199
+}
