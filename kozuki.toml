@@ -1,0 +1,16 @@
+# The documentation as a website, made by https://github.com/vss-island/kozuki
+title = "Synapse"
+repo = "https://github.com/vss-island/synapse"
+source = "docs"
+out = "dist/docs"
+base = "/synapse/"
+anchors = "vitepress"
+logo = "public/icon.svg"
+
+[[action]]
+label = "Get started"
+page = "guide/getting-started.md"
+
+[[action]]
+label = "How it works"
+page = "guide/how-it-works.md"

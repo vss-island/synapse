@@ -19,9 +19,6 @@ bun install
 | `bun run build:web` | Only bundles `viewer/app.ts` to `dist/web/app.js` |
 | `bun run dev` | Runs the MCP server from source with `--watch` |
 | `bun run viewer` | Builds, then serves the viewer against the repository's `./data` |
-| `bun run docs:dev` | Starts the docs dev server |
-| `bun run docs:build` | Builds the docs to `docs/.vitepress/dist` |
-| `bun run docs:preview` | Serves the built docs locally |
 
 ## Project layout
 
@@ -112,7 +109,7 @@ viewer/
   time.ts          Relative time and day-heading formatting (pure, unit-tested)
   tsconfig.json    DOM type-check, starting from app.ts
 tests/             bun:test suites, including viewer-dom, which runs the built page in a simulated DOM
-docs/              This site (VitePress); docs/diagrams holds inline SVG diagram components, and docs/public holds the logo, favicon, hero SVG, demo video, and poster
+docs/              This site (Kozuki); docs/diagrams holds the diagrams as SVG, and docs/public holds the logo, favicon, hero SVG, demo video, and poster
 ```
 
 A few conventions:
@@ -142,14 +139,14 @@ Set `SYNAPSE_DATA_DIR` to a temporary directory, on both the MCP server and the 
 
 ## Docs
 
-The site lives in `docs/` and is built with [VitePress](https://vitepress.dev):
+The site lives in `docs/` and is built with [Kozuki](https://github.com/vss-island/kozuki):
 
 ```sh
-bun run docs:dev       # http://localhost:5173/synapse/
-bun run docs:build     # fails on dead links
+kozuki check     # fails on dead links
+kozuki build     # writes the site to dist/docs
 ```
 
-Every push to `main` that touches `docs/` deploys the site to GitHub Pages through `.github/workflows/docs.yml`. You can also run the workflow by hand. Before the first deploy, set **GitHub → Settings → Pages → Source** to **GitHub Actions** (a one-time step). Screenshots are in `docs/screenshots/`.
+`docs/SUMMARY.md` is the menu, so a new page needs a line there. Every push to `main` that touches `docs/` deploys the site to GitHub Pages through `.github/workflows/docs.yml`. You can also run the workflow by hand. Before the first deploy, set **GitHub → Settings → Pages → Source** to **GitHub Actions** (a one-time step). Screenshots are in `docs/screenshots/`.
 
 ## Releasing
 
