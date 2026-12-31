@@ -249,7 +249,7 @@ export async function init(options: InitOptions = {}): Promise<Record<string, In
 
   if (selected.length === 0) {
     console.log("No supported MCP clients found (Claude Code, Claude Desktop, Cursor, OpenCode, Codex).");
-    console.log("Pick one explicitly with --client <id>, or see https://vss96.github.io/synapse/guide/clients");
+    console.log("Pick one explicitly with --client <id>, or see https://vsslog.dev/synapse/guide/clients");
     return {};
   }
 
