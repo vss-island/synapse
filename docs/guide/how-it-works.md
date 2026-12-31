@@ -1,14 +1,10 @@
-<script setup>
-import SystemArchitectureDiagram from '../diagrams/SystemArchitectureDiagram.vue'
-import QuestionFlowDiagram from '../diagrams/QuestionFlowDiagram.vue'
-import ViewerArchitectureDiagram from '../diagrams/ViewerArchitectureDiagram.vue'
-</script>
-
 # How It Works
 
 ## Architecture
 
-<SystemArchitectureDiagram />
+![The coding agent talks to the Synapse MCP server over stdio. The MCP server watches your git workspace and writes mindmaps, locks, claims, and question files into SYNAPSE_DATA_DIR. The local viewer server watches SYNAPSE_DATA_DIR, pushes updates over SSE to the browser UI, and writes back git sync, archive, and answer actions.](../diagrams/system-architecture.svg)
+
+The MCP server and viewer are separate processes sharing only `SYNAPSE_DATA_DIR` — including `.questions` files for two-way user answers.
 
 - **The MCP server** (`synapse-mindmap mcp`) is a stdio process that the client starts. Each tool call loads a mindmap document, changes it, and writes it back as `<mindmapId>.json` in the data directory.
 - **The data directory** (`SYNAPSE_DATA_DIR`, default `~/.synapse/data`) is the only shared state. There is no database. Besides the mindmaps, it holds their short-lived lock files (`<mindmapId>.json.lock`), one small `.claim` file per watched workspace, and `<mindmapId>.questions` files for agents waiting on user answers. The server and the viewer only share these files, so they can start and stop independently, and several agents or sessions can write to the same directory at once.
@@ -100,7 +96,9 @@ When a mindmap has a `workspacePath`, the MCP server watches that directory recu
 
 The MCP server and the viewer are separate processes that share only the data directory. When an agent calls [`wait_for_answer`](../reference/tools#wait-for-answer), the server writes the question to `<mindmap id>.questions`, the viewer stores your answer there, and the waiting call picks it up. It is a file of its own so that waiting doesn't change the mindmap's "last updated" time.
 
-<QuestionFlowDiagram />
+![Sequence diagram showing wait_for_answer moving from the coding agent to the MCP server, writing a question file, streaming an open state to the viewer over SSE, sending the user's answer via POST /api/answer, returning the answer to the agent, and transitioning through open, sent, delivered, or missed states.](../diagrams/question-flow.svg)
+
+Questions live outside the mindmap document so renewing a wait never bumps a quiet session's `updatedAt` timestamp.
 
 - **Wait window & polling:** A call waits for `50 s` by default (`25 m` for `claude-code`, sending progress notifications every `20 s`), polling `<mindmapId>.questions` every `300 ms`. When a wait ends without an answer, the question stays open for a `20 s` grace window so the agent can call `wait_for_answer` again without losing an answer sent in between.
 - **Liveness checks:** Every change to `<mindmapId>.questions` is made under the mindmap's lock (`store.update`). The viewer re-checks open and sent questions every `1 s` so an expired wait or a killed MCP server process updates the UI even when nothing writes to disk. This needs both on the same machine: an MCP server inside a container that shares the data directory with a viewer outside it shows no answer box.
@@ -111,7 +109,9 @@ The MCP server and the viewer are separate processes that share only the data di
 
 The viewer (`viewer/app.ts`) is bundled with esbuild to `dist/web/app.js` with no runtime framework dependencies.
 
-<ViewerArchitectureDiagram />
+![Left-to-right diagram of the framework-free viewer bundle (viewer/app.ts to dist/web/app.js). Inputs from SSE /events, HTTP /api/*, and localStorage update state.ts and answer.ts, which feed pure unit-tested modules such as neuron-layout.ts, neuron-shape.ts, layout.ts, map-motion.ts, overlaps.ts, and agent-lanes.ts, driving the SVG canvas, camera transitions, minimap, and sidebar panels.](../diagrams/viewer-architecture.svg)
+
+Layout, routing, animation deltas, overlap checks, and timeline math stay pure and unit-tested outside the DOM; `dom.ts` uses `data-keep` so live re-renders preserve focused inputs and scroll positions.
 
 - **Two ways to draw the map:** `svg-render.ts` draws it as neurons by default (`neuron-layout.ts` places the cells and folds long plans, `neuron-shape.ts` draws each cell and axon, and `neuron-render.ts` puts them together) or as a tree of cards (`layout.ts`, with links from `link-routing.ts`). Shapes come from a seed, the node's ID, so a cell looks the same every time it's drawn. The overview board uses the same cells (`board-draw.ts`).
 - **Pure, unit-tested logic:** Both layouts, the cell shapes, curved link routing, animation deltas (`map-motion.ts`), session overlap detection (`overlaps.ts`), what needs you on the overview (`agent-lanes.ts`), timeline spans (`timeline.ts`), and search/filtering stay pure and are unit-tested in `bun:test` without a DOM.

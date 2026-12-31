@@ -20,7 +20,7 @@ Run every check that applies to your change:
 |---|---|
 | Any code (`src/`, `viewer/`, `tests/`) | `bun run typecheck` and `bun run test` |
 | Anything that ships | `bun run build` |
-| Docs (`docs/`) | `bun run docs:build` (fails on dead links) |
+| Docs (`docs/`) | `kozuki check` (fails on dead links) |
 
 Add or update tests in `tests/` for any change in behavior. CI (`.github/workflows/ci.yml`) runs all of these on every pull request.
 
@@ -32,7 +32,7 @@ Add or update tests in `tests/` for any change in behavior. CI (`.github/workflo
 - **The JSON files in the data directory are the contract** between the MCP server and the viewer. New fields must be optional so existing mindmaps still load. Declare stored objects with `stored` in `schema.ts`, so that a save keeps fields only a newer version knows.
 - **Adding a change kind** means updating `CHANGE_KINDS` in `src/model/kinds.ts`, its glyph, label and color in `viewer/`, and its glyph in `src/renderer.ts`.
 - **Tests must not touch real user state.** Use a temporary `SYNAPSE_DATA_DIR`. Installer tests run with a temporary `HOME` and `PATH`.
-- **Don't commit generated files or local data:** `dist/`, `data/`, `docs/.vitepress/dist/`.
+- **Don't commit generated files or local data:** `dist/`, `data/`.
 - **User-facing changes need doc updates:** MCP tools in `docs/reference/tools.md`, CLI in `docs/reference/cli.md`, and the README if needed.
 
 ## Commits

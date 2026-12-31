@@ -1,0 +1,167 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 860 412" width="860" height="412"
+  role="img"
+  aria-labelledby="qflow-title qflow-desc"
+>
+  <title id="qflow-title">Two-Way Question and Answer Lifecycle</title>
+  <desc id="qflow-desc">
+    Sequence diagram showing wait_for_answer moving from the coding agent to the MCP server, writing a
+    question file, streaming an open state to the viewer over SSE, sending the user's answer via POST
+    /api/answer, returning the answer to the agent, and transitioning through open, sent, delivered, or
+    missed states.
+  </desc>
+  <style>
+    .qf-head { stroke-width: 1.5; }
+    .qf-head-neutral { fill: #ffffff; stroke: #cbd5e1; }
+    .qf-head-blue { fill: #eff6ff; stroke: #60a5fa; }
+    .qf-head-amber { fill: #fffbeb; stroke: #f59e0b; }
+    .qf-head-purple { fill: #f5f3ff; stroke: #a78bfa; }
+    .qf-htitle { font-family: system-ui, sans-serif; font-size: 13.5px; font-weight: 650; fill: #0f172a; }
+    .qf-htitle-blue { fill: #1d4ed8; }
+    .qf-htitle-amber { fill: #b45309; font-weight: 650; font-size: 12.5px; }
+    .qf-htitle-purple { fill: #6d28d9; }
+    .qf-hsub { font-family: system-ui, sans-serif; font-size: 11px; fill: #475569; }
+    .qf-hmono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11px; fill: #475569; }
+    .qf-lifeline { stroke: #cbd5e1; stroke-width: 1.4; stroke-dasharray: 4 4; }
+    .qf-msg { fill: none; stroke-width: 1.7; }
+    .qf-msg-dashed { stroke-dasharray: 5 4; }
+    .qf-msg-blue { stroke: #2563eb; }
+    .qf-msg-green { stroke: #059669; }
+    .qf-msg-purple { stroke: #7c3aed; }
+    .qf-msg-slate { stroke: #64748b; stroke-width: 1.4; }
+    .qf-ah-blue { fill: #2563eb; }
+    .qf-ah-green { fill: #059669; }
+    .qf-ah-purple { fill: #7c3aed; }
+    .qf-ah-slate { fill: #64748b; }
+    .qf-badge-blue { fill: #2563eb; }
+    .qf-badge-green { fill: #059669; }
+    .qf-badge-purple { fill: #7c3aed; }
+    .qf-badge-num { font-family: system-ui, sans-serif; font-size: 10.5px; font-weight: 700; fill: #ffffff; }
+    .qf-msg-mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; fill: #1e293b; }
+    .qf-msg-text { font-family: system-ui, sans-serif; font-size: 11px; fill: #1e293b; }
+    .qf-note-bg { fill: #f8fafc; stroke: #e2e8f0; stroke-width: 0.9; }
+    .qf-note, .qf-note-left { font-family: system-ui, sans-serif; font-size: 10.5px; fill: #475569; }
+    .qf-note-mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10px; fill: #475569; }
+    .qf-state-bar { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.2; }
+    .qf-bar-label { font-family: system-ui, sans-serif; font-size: 11.5px; font-weight: 650; fill: #475569; text-transform: uppercase; letter-spacing: 0.04em; }
+    .qf-bar-sep { stroke: #cbd5e1; stroke-width: 1.2; }
+    .qf-pill { stroke-width: 1.3; }
+    .qf-pill-open { fill: #eff6ff; stroke: #60a5fa; }
+    .qf-pill-sent { fill: #f5f3ff; stroke: #a78bfa; }
+    .qf-pill-delivered { fill: #ecfdf5; stroke: #34d399; }
+    .qf-pill-missed { fill: #fef2f2; stroke: #f87171; }
+    .qf-pill-text { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; font-weight: 600; }
+    .qf-pill-text-open { fill: #1d4ed8; }
+    .qf-pill-text-sent { fill: #6d28d9; }
+    .qf-pill-text-delivered { fill: #047857; }
+    .qf-pill-text-missed { fill: #b91c1c; }
+  </style>
+  <rect width="860" height="412" rx="10" fill="#f6f6f7" />
+  <defs>
+    <marker id="qflow-arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="qf-ah-blue" />
+    </marker>
+    <marker id="qflow-arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="qf-ah-green" />
+    </marker>
+    <marker id="qflow-arrow-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="qf-ah-purple" />
+    </marker>
+    <marker id="qflow-arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="qf-ah-slate" />
+    </marker>
+  </defs>
+
+  <!-- Participant headers -->
+  <rect x="28" y="16" width="160" height="48" rx="9" class="qf-head qf-head-neutral" />
+  <text x="108" y="38" text-anchor="middle" class="qf-htitle">Coding Agent</text>
+  <text x="108" y="54" text-anchor="middle" class="qf-hsub">MCP client</text>
+
+  <rect x="242" y="16" width="166" height="48" rx="9" class="qf-head qf-head-blue" />
+  <text x="325" y="38" text-anchor="middle" class="qf-htitle qf-htitle-blue">MCP Server</text>
+  <text x="325" y="54" text-anchor="middle" class="qf-hmono">src/questions.ts</text>
+
+  <rect x="462" y="16" width="166" height="48" rx="9" class="qf-head qf-head-amber" />
+  <text x="545" y="38" text-anchor="middle" class="qf-hmono qf-htitle-amber">&lt;id&gt;.questions</text>
+  <text x="545" y="54" text-anchor="middle" class="qf-hsub">in SYNAPSE_DATA_DIR</text>
+
+  <rect x="676" y="16" width="164" height="48" rx="9" class="qf-head qf-head-purple" />
+  <text x="758" y="38" text-anchor="middle" class="qf-htitle qf-htitle-purple">Viewer + Browser</text>
+  <text x="758" y="54" text-anchor="middle" class="qf-hmono">viewer.ts · answer box</text>
+
+  <!-- Vertical lifelines -->
+  <line x1="108" y1="64" x2="108" y2="332" class="qf-lifeline" />
+  <line x1="325" y1="64" x2="325" y2="332" class="qf-lifeline" />
+  <line x1="545" y1="64" x2="545" y2="332" class="qf-lifeline" />
+  <line x1="758" y1="64" x2="758" y2="332" class="qf-lifeline" />
+
+  <!-- Step 1: Agent -> MCP -->
+  <line x1="108" y1="98" x2="321" y2="98" class="qf-msg qf-msg-blue" marker-end="url(#qflow-arrow-blue)" />
+  <circle cx="116" cy="83" r="8.5" class="qf-badge-blue" />
+  <text x="116" y="86.5" text-anchor="middle" class="qf-badge-num">1</text>
+  <text x="131" y="87" text-anchor="start" class="qf-msg-mono">wait_for_answer(nodeId, text)</text>
+
+  <!-- Step 2: MCP -> .questions -->
+  <line x1="325" y1="142" x2="541" y2="142" class="qf-msg qf-msg-blue" marker-end="url(#qflow-arrow-blue)" />
+  <circle cx="333" cy="127" r="8.5" class="qf-badge-blue" />
+  <text x="333" y="130.5" text-anchor="middle" class="qf-badge-num">2</text>
+  <text x="348" y="131" text-anchor="start" class="qf-msg-mono">write { id: q_…, pid, call, until }</text>
+  <rect x="307" y="150" width="256" height="32" rx="5" class="qf-note-bg" />
+  <text x="435" y="163" text-anchor="middle" class="qf-note">block task under lock · poll every 300 ms</text>
+  <text x="435" y="177" text-anchor="middle" class="qf-note">50 s wait (25 m Claude Code) · 20 s progress</text>
+
+  <!-- Step 3: .questions -> Viewer -->
+  <line x1="545" y1="208" x2="754" y2="208" class="qf-msg qf-msg-green" marker-end="url(#qflow-arrow-green)" />
+  <circle cx="556" cy="193" r="8.5" class="qf-badge-green" />
+  <text x="556" y="196.5" text-anchor="middle" class="qf-badge-num">3</text>
+  <text x="571" y="197" text-anchor="start" class="qf-msg-text">fs.watch + 1 s liveness check</text>
+  <rect x="555" y="216" width="194" height="19" rx="4" class="qf-note-bg" />
+  <text x="652" y="229" text-anchor="middle" class="qf-note-mono">SSE questions · state: "open"</text>
+
+  <!-- Step 4: Viewer -> .questions -->
+  <line x1="758" y1="258" x2="549" y2="258" class="qf-msg qf-msg-purple" marker-end="url(#qflow-arrow-purple)" />
+  <circle cx="745" cy="243" r="8.5" class="qf-badge-purple" />
+  <text x="745" y="246.5" text-anchor="middle" class="qf-badge-num">4</text>
+  <text x="730" y="247" text-anchor="end" class="qf-msg-mono">POST /api/answer</text>
+  <rect x="555" y="265" width="194" height="19" rx="4" class="qf-note-bg" />
+  <text x="652" y="278" text-anchor="middle" class="qf-note-mono">store answer · state: "sent"</text>
+
+  <!-- Step 5: .questions -> MCP -> Agent, plus SSE delivered -->
+  <line x1="545" y1="308" x2="329" y2="308" class="qf-msg qf-msg-blue" marker-end="url(#qflow-arrow-blue)" />
+  <circle cx="530" cy="293" r="8.5" class="qf-badge-blue" />
+  <text x="530" y="296.5" text-anchor="middle" class="qf-badge-num">5</text>
+  <text x="515" y="297" text-anchor="end" class="qf-msg-mono">collect · deliveredAt</text>
+
+  <line x1="325" y1="308" x2="112" y2="308" class="qf-msg qf-msg-blue" marker-end="url(#qflow-arrow-blue)" />
+  <text x="218" y="297" text-anchor="middle" class="qf-msg-text">return answer</text>
+  <rect x="132" y="314" width="172" height="17" rx="4" class="qf-note-bg" />
+  <text x="218" y="326" text-anchor="middle" class="qf-note-mono">task status → in_progress</text>
+
+  <line x1="545" y1="308" x2="754" y2="308" class="qf-msg qf-msg-green qf-msg-dashed" marker-end="url(#qflow-arrow-green)" />
+  <text x="652" y="299" text-anchor="middle" class="qf-note-mono">SSE state: "delivered"</text>
+
+  <!-- Bottom state strip -->
+  <rect x="28" y="346" width="812" height="52" rx="9" class="qf-state-bar" />
+  <text x="46" y="376" class="qf-bar-label">States</text>
+
+  <rect x="104" y="357" width="74" height="30" rx="15" class="qf-pill qf-pill-open" />
+  <text x="141" y="376" text-anchor="middle" class="qf-pill-text qf-pill-text-open">open</text>
+
+  <line x1="184" y1="372" x2="212" y2="372" class="qf-msg qf-msg-slate" marker-end="url(#qflow-arrow-slate)" />
+
+  <rect x="218" y="357" width="74" height="30" rx="15" class="qf-pill qf-pill-sent" />
+  <text x="255" y="376" text-anchor="middle" class="qf-pill-text qf-pill-text-sent">sent</text>
+
+  <line x1="298" y1="372" x2="326" y2="372" class="qf-msg qf-msg-slate" marker-end="url(#qflow-arrow-slate)" />
+
+  <rect x="332" y="357" width="102" height="30" rx="15" class="qf-pill qf-pill-delivered" />
+  <text x="383" y="376" text-anchor="middle" class="qf-pill-text qf-pill-text-delivered">delivered</text>
+
+  <line x1="452" y1="358" x2="452" y2="386" class="qf-bar-sep" />
+
+  <rect x="470" y="357" width="86" height="30" rx="15" class="qf-pill qf-pill-missed" />
+  <text x="513" y="376" text-anchor="middle" class="qf-pill-text qf-pill-text-missed">missed</text>
+  <text x="570" y="368" class="qf-note-left">until expires after 20 s grace window,</text>
+  <text x="570" y="382" class="qf-note-left">or the waiting server pid exits</text>
+</svg>

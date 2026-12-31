@@ -1,0 +1,147 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 920 330" width="920" height="330"
+  role="img"
+  aria-labelledby="varch-title varch-desc"
+>
+  <title id="varch-title">Browser Viewer Rendering Pipeline</title>
+  <desc id="varch-desc">
+    Left-to-right diagram of the framework-free viewer bundle (viewer/app.ts to dist/web/app.js).
+    Inputs from SSE /events, HTTP /api/*, and localStorage update state.ts and answer.ts, which feed
+    pure unit-tested modules such as neuron-layout.ts, neuron-shape.ts, layout.ts, map-motion.ts, overlaps.ts, and
+    agent-lanes.ts, driving the SVG canvas, camera transitions, minimap, and sidebar panels.
+  </desc>
+  <style>
+    .va-col-label { font-family: system-ui, sans-serif; font-size: 11px; font-weight: 700; fill: #64748b; text-transform: uppercase; letter-spacing: 0.05em; }
+    .va-card { stroke-width: 1.5; }
+    .va-card-neutral { fill: #ffffff; stroke: #cbd5e1; }
+    .va-card-blue { fill: #eff6ff; stroke: #60a5fa; }
+    .va-card-green { fill: #ecfdf5; stroke: #34d399; }
+    .va-card-purple { fill: #f5f3ff; stroke: #a78bfa; }
+    .va-group-pure { fill: #f8fafc; stroke: #94a3b8; stroke-width: 1.4; stroke-dasharray: 5 4; }
+    .va-group-title { font-family: system-ui, sans-serif; font-size: 11px; font-weight: 600; fill: #475569; }
+    .va-chip { fill: #ffffff; stroke: #e2e8f0; stroke-width: 1; }
+    .va-chip-highlight { fill: #eff6ff; stroke: #93c5fd; }
+    .va-title { font-family: system-ui, sans-serif; font-size: 13.5px; font-weight: 650; }
+    .va-title-blue { fill: #1d4ed8; }
+    .va-title-green { fill: #047857; font-weight: 650; font-size: 12.5px; }
+    .va-title-purple { fill: #6d28d9; font-weight: 650; font-size: 12.5px; }
+    .va-title-neutral { fill: #0f172a; font-weight: 650; }
+    .va-mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+    .va-sub { font-family: system-ui, sans-serif; font-size: 11px; fill: #475569; }
+    .va-chip-mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10px; fill: #1e293b; }
+    .va-chip-mono-hi { fill: #1d4ed8; font-weight: 600; }
+    .va-chip-sub { font-family: system-ui, sans-serif; font-size: 9.5px; fill: #64748b; }
+    .va-foot-blue { font-size: 11px; fill: #1d4ed8; font-weight: 600; }
+    .va-footer-note { font-family: system-ui, sans-serif; font-size: 11px; fill: #64748b; }
+    .va-line { fill: none; stroke-width: 1.6; }
+    .va-line-slate { stroke: #64748b; }
+    .va-line-blue { stroke: #2563eb; }
+    .va-line-green { stroke: #059669; }
+    .va-ah-slate { fill: #64748b; }
+    .va-ah-blue { fill: #2563eb; }
+    .va-ah-green { fill: #059669; }
+  </style>
+  <rect width="920" height="330" rx="10" fill="#f6f6f7" />
+  <defs>
+    <marker id="varch-arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="va-ah-slate" />
+    </marker>
+    <marker id="varch-arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="va-ah-blue" />
+    </marker>
+    <marker id="varch-arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="va-ah-green" />
+    </marker>
+  </defs>
+
+  <!-- Column headers -->
+  <text x="103" y="26" text-anchor="middle" class="va-col-label">Inputs</text>
+  <text x="299" y="26" text-anchor="middle" class="va-col-label">State</text>
+  <text x="532" y="26" text-anchor="middle" class="va-col-label">Pure Logic (no DOM)</text>
+  <text x="795" y="26" text-anchor="middle" class="va-col-label">Views &amp; Motion</text>
+
+  <!-- Col 1: Inputs -->
+  <rect x="20" y="46" width="166" height="68" rx="9" class="va-card va-card-green" />
+  <text x="103" y="72" text-anchor="middle" class="va-mono va-title-green">SSE /events</text>
+  <text x="103" y="90" text-anchor="middle" class="va-sub">mindmap_updated</text>
+  <text x="103" y="105" text-anchor="middle" class="va-sub">questions · deleted</text>
+
+  <rect x="20" y="130" width="166" height="68" rx="9" class="va-card va-card-purple" />
+  <text x="103" y="156" text-anchor="middle" class="va-mono va-title-purple">HTTP /api/*</text>
+  <text x="103" y="174" text-anchor="middle" class="va-sub">load · sync-git</text>
+  <text x="103" y="189" text-anchor="middle" class="va-sub">archive · answer</text>
+
+  <rect x="20" y="214" width="166" height="76" rx="9" class="va-card va-card-neutral" />
+  <text x="103" y="240" text-anchor="middle" class="va-mono va-title-neutral">localStorage</text>
+  <text x="103" y="259" text-anchor="middle" class="va-sub">pins · collapsed</text>
+  <text x="103" y="275" text-anchor="middle" class="va-sub">seen · viewed marks</text>
+
+  <!-- Col 2: Central State -->
+  <rect x="224" y="64" width="150" height="208" rx="10" class="va-card va-card-blue" />
+  <text x="299" y="92" text-anchor="middle" class="va-title va-title-blue">app.ts store</text>
+
+  <rect x="238" y="108" width="122" height="54" rx="7" class="va-chip" />
+  <text x="299" y="131" text-anchor="middle" class="va-chip-mono">state.ts</text>
+  <text x="299" y="148" text-anchor="middle" class="va-chip-sub">doc · sessions · filters</text>
+
+  <rect x="238" y="174" width="122" height="54" rx="7" class="va-chip" />
+  <text x="299" y="197" text-anchor="middle" class="va-chip-mono">answer.ts</text>
+  <text x="299" y="214" text-anchor="middle" class="va-chip-sub">states · drafts · sent</text>
+
+  <text x="299" y="254" text-anchor="middle" class="va-mono va-foot-blue">calls render()</text>
+
+  <!-- Col 3: Pure Logic (unit-tested without DOM) -->
+  <rect x="412" y="42" width="240" height="252" rx="10" class="va-group-pure" />
+  <text x="532" y="64" text-anchor="middle" class="va-group-title">Unit-tested in bun:test</text>
+
+  <rect x="426" y="76" width="212" height="29" rx="6" class="va-chip" />
+  <text x="532" y="95" text-anchor="middle" class="va-chip-mono">neuron-layout.ts · layout.ts</text>
+
+  <rect x="426" y="112" width="212" height="29" rx="6" class="va-chip va-chip-highlight" />
+  <text x="532" y="131" text-anchor="middle" class="va-chip-mono va-chip-mono-hi">neuron-shape.ts · map-motion.ts</text>
+
+  <rect x="426" y="148" width="212" height="29" rx="6" class="va-chip" />
+  <text x="532" y="167" text-anchor="middle" class="va-chip-mono">overlaps.ts · agent-lanes.ts</text>
+
+  <rect x="426" y="184" width="212" height="29" rx="6" class="va-chip" />
+  <text x="532" y="203" text-anchor="middle" class="va-chip-mono">timeline.ts · now-next.ts</text>
+
+  <rect x="426" y="220" width="212" height="29" rx="6" class="va-chip" />
+  <text x="532" y="239" text-anchor="middle" class="va-chip-mono">camera.ts · minimap-geometry.ts</text>
+
+  <rect x="426" y="256" width="212" height="29" rx="6" class="va-chip" />
+  <text x="532" y="275" text-anchor="middle" class="va-chip-mono">search.ts · seen.ts · viewed.ts</text>
+
+  <!-- Col 4: Views & Motion -->
+  <rect x="690" y="46" width="210" height="114" rx="10" class="va-card va-card-blue" />
+  <text x="795" y="72" text-anchor="middle" class="va-title va-title-blue">Canvas</text>
+  <rect x="704" y="84" width="182" height="28" rx="6" class="va-chip" />
+  <text x="795" y="102" text-anchor="middle" class="va-chip-mono">svg-render · neuron-render</text>
+  <rect x="704" y="120" width="182" height="28" rx="6" class="va-chip" />
+  <text x="795" y="138" text-anchor="middle" class="va-chip-mono">canvas.ts · minimap.ts</text>
+
+  <rect x="690" y="176" width="210" height="114" rx="10" class="va-card va-card-neutral" />
+  <text x="795" y="202" text-anchor="middle" class="va-title va-title-neutral">Panels</text>
+  <rect x="704" y="214" width="182" height="28" rx="6" class="va-chip" />
+  <text x="795" y="232" text-anchor="middle" class="va-chip-mono">sessions.ts · overview.ts</text>
+  <rect x="704" y="250" width="182" height="28" rx="6" class="va-chip" />
+  <text x="795" y="268" text-anchor="middle" class="va-chip-mono">sidebar · peek · handoff</text>
+
+  <!-- Connectors: Col 1 -> Col 2 -->
+  <path d="M 186 80 L 204 80 L 204 128 L 220 128" class="va-line va-line-green" marker-end="url(#varch-arrow-green)" />
+  <line x1="186" y1="164" x2="220" y2="164" class="va-line va-line-slate" marker-end="url(#varch-arrow-slate)" />
+  <path d="M 186 252 L 204 252 L 204 204 L 220 204" class="va-line va-line-slate" marker-end="url(#varch-arrow-slate)" />
+
+  <!-- Connectors: Col 2 -> Col 3 -->
+  <line x1="374" y1="168" x2="408" y2="168" class="va-line va-line-blue" marker-end="url(#varch-arrow-blue)" />
+
+  <!-- Connectors: Col 3 -> Col 4 -->
+  <path d="M 652 140 L 670 140 L 670 103 L 686 103" class="va-line va-line-blue" marker-end="url(#varch-arrow-blue)" />
+  <path d="M 652 198 L 670 198 L 670 233 L 686 233" class="va-line va-line-slate" marker-end="url(#varch-arrow-slate)" />
+
+  <!-- Footer note -->
+  <text x="460" y="317" text-anchor="middle" class="va-footer-note">
+    Bundled with esbuild (viewer/app.ts → dist/web/app.js) · Zero runtime framework dependencies
+  </text>
+</svg>
