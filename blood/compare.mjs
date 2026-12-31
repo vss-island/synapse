@@ -344,6 +344,7 @@ async function unsaved([program, ...args]) {
   await until("asking", stored);
   sendAnswer(dir, mindmapId, "staging");
   const { isError } = await failing;
+  assert.ok(isError, "saving the mindmap should have failed");
   const { answer, deliveredAt, pid, until: open } = stored() ?? {};
   await limited.close();
   const next = start([program, ...args], dir);

@@ -52,17 +52,40 @@ pub fn combine(prev: FileTouch, next: FileTouch) -> FileTouch {
 }
 
 /// Record a touch on a node, merged with an earlier one of the same file or of a renamed file's old path.
-pub fn upsert_touch(mut node: Node, touch: FileTouch) {
-    let at = node.files.find_index({ f => f.path == touch.path })
-    if at.is_none() && touch.action == "rename" {
-        let old = touch.previous_path.clone() ?? ""
-        at = node.files.find_index({ f => f.path == old })
+pub fn upsert_touch(mut node: Node, touch: FileTouch) { upsert_touches(mut node, [touch.clone()]) }
+
+/// Looks each path up by index, as a git sync can bring thousands.
+pub fn upsert_touches(mut node: Node, touches: Vec<FileTouch>) {
+    let at_path: Map<str, u64> = Map.new()
+    for i in 0..node.files.len() {
+        if at_path.get_cloned_str(node.files[i].path).is_none() { at_path.insert(node.files[i].path.clone(), i) }
     }
-    match at {
-        .Some(i) => { node.files[i] = combine(node.files[i], touch) }
-        .None => node.files.push(touch.clone())
+    for touch in touches {
+        let at = at_path.get_cloned_str(touch.path)
+        if at.is_none() && touch.action == "rename" {
+            let old = touch.previous_path.clone() ?? ""
+            at = at_path.get_cloned_str(old)
+        }
+        match at {
+            .Some(i) => {
+                let old = node.files[i].path.clone()
+                node.files[i] = combine(node.files[i], touch)
+                if old != touch.path {
+                    // A rename moved it, so the old path is found at its next entry, if it has one.
+                    match node.files.find_index({ f => f.path == old }) {
+                        .Some(next) => at_path.insert(old, next)
+                        .None => { let _ = at_path.shift_remove(old) }
+                    }
+                }
+                at_path.insert(touch.path.clone(), i)
+            }
+            .None => {
+                at_path.insert(touch.path.clone(), node.files.len())
+                node.files.push(touch.clone())
+            }
+        }
+        node.updated_at = touch.timestamp.clone()
     }
-    node.updated_at = touch.timestamp.clone()
 }
 
 /// The given node, else the latest task in progress, else a "Touched Files" node under the root.
@@ -80,6 +103,18 @@ pub fn touch_target(mut doc: Doc, node_id: Option<str>) -> u64 needs { std.sys.C
         if nodes[i].kind == "file" && nodes[i].label == "Touched Files" && (nodes[i].parent.clone() ?? "") == "root" { return i }
     }
     attach(mut doc, new_node("file", "Touched Files", "root", .None, .None)?)?
+}
+
+/// For the test below.
+fn touch(path: str, action: str, from: Option<str>) -> FileTouch {
+    FileTouch { action: action.clone(), previous_path: from.clone(), changes: .None, path: path.clone(), lines: .None, symbols: .None, summary: .None, timestamp: "1", source: .None }
+}
+
+test "a renamed file is found by its new path, and its old path at its next entry" {
+    let node = std.json.decode<Node>(r#"{"id":"n","label":"t","type":"task","status":"planned","parent":"root","children":[],"files":[],"createdAt":"1","updatedAt":"1"}"#)?
+    node.files = [touch("a", "modify", .None), touch("a", "read", .None)]
+    upsert_touches(mut node, [touch("b", "rename", .Some("a")), touch("b", "modify", .None), touch("c", "rename", .Some("a")), touch("d", "create", .None)])
+    assert std.text.join(node.files.map({ f => f.path.clone() }), ",") == "b,c,d"
 }
 
 test "creating then modifying stays a create, and changes merge" {

@@ -476,7 +476,7 @@ fn touch_all(mut node: Node, files: Option<Vec<TouchArgs>>) needs { std.sys.Cloc
     let given: Vec<TouchArgs> = files.clone() ?? []
     let touches: Vec<FileTouch> = []
     for f in given { touches.push(to_touch(f)?) }
-    for t in touches { upsert_touch(mut node, t) }
+    upsert_touches(mut node, touches)
 }
 
 /// The node, for changing it; the root can't be.
@@ -760,7 +760,7 @@ fn sync_git_status(a: SyncArgs, mut todo: Todo) -> str needs { std.sys.Host } fa
             let more = if doc.checkout is .Some(old) && checkout is .Some(new) && old.root == new.root { old.more.clone() } else { "" }
             doc.checkout = match checkout { .Some(c) => .Some(Checkout { more, ..c.clone() }), .None => .None }
             let i = touch_target(mut doc, a.target_node_id)?
-            doc.nodes.with_value_mut(i) { n => for c in changes { upsert_touch(mut n, c) } }
+            doc.nodes.with_value_mut(i) { n => upsert_touches(mut n, changes) }
             let r = ref_of(doc.nodes.values_view()[i])
             let summary = "Synced ${changes.len()} changed file(s) from git status into \"${r.label}\""
             record(mut doc, summary.clone(), .Some(r.id.clone()))
