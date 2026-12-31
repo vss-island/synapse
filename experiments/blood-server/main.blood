@@ -1,0 +1,38 @@
+/// The server: MCP over stdin and stdout.
+namespace synapse_server
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct ToolEntry { name: str, description: str, input_schema: std.json.Value }
+
+fn catalog() -> mcp.Catalog fails { mcp.Error, std.json.Bad } {
+    let tools: Vec<mcp.Tool> = []
+    for t in move std.json.decode<Vec<ToolEntry>>(TOOLS)? {
+        tools.push(mcp.Tool.new(t.name.clone(), t.description.clone(), mcp.Schema.from_value(t.input_schema)?))
+    }
+    mcp.Catalog.new(mcp.Catalog.Spec { tools })?
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    try {
+        let config = mcp.Session.Config.new("synapse", "0.0.1-blood-trial")
+        config.instructions = .Some(INSTRUCTIONS.clone())
+        let session = mcp.Session.new(move config, catalog()?)?
+        let runner = mcp.stdio.Runner.new()
+        std.sys.Stdio.eprintln("[synapse] MCP server ready on stdio (Blood trial)")
+        while runner.next(mut session)? is .Some(event) {
+            if event is .CallTool(call) {
+                let result = match try run_tool(call.name, call.arguments_raw) {
+                    .Ok(text) => mcp.Tool.Result.text(text.clone()),
+                    .Err(f) => mcp.Tool.Result.error(f.message.clone()),
+                }
+                let _ = session.reply_tool(call.id, move result)
+            }
+        }
+        0
+    } catch {
+        mcp.Error { message, .. } => { std.sys.Stdio.eprintln("[synapse] Fatal: $message"); 1 }
+        mcp.stdio.Error { message, .. } => { std.sys.Stdio.eprintln("[synapse] Fatal: $message"); 1 }
+        std.json.Bad { .. } => { std.sys.Stdio.eprintln("[synapse] Fatal: the tool list is damaged"); 1 }
+    }
+}

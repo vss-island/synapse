@@ -1,0 +1,14 @@
+/// Watches a folder and prints its changes, to see what Blood's `watch` library costs. The server doesn't use it.
+Package {
+    name: "watch_probe"
+    version: "0.0.1"
+    entry: "watch_probe.main"
+    toolchain: "0.0.28"
+    ffi: Ffi {}
+    deps: [
+        Dep { name: "watch", source: .Blood, caps: [.Clock, .Env, .Fs], allow_ffi: true }
+    ]
+    grants: [
+        Grant { via: ["watch", "walk"], source: .Blood, caps: [.Env, .Fs], allow_ffi: true }
+    ]
+}

@@ -1,0 +1,204 @@
+/// Mindmaps on disk, shared with the viewer and with other servers. The lock protocol is that of src/store.ts.
+namespace synapse_server
+
+pub const MAX_ACTIVITY: u64 = 100
+const STALE_LOCK_MS: i64 = 5_000
+const MAX_LOCK_MS: i64 = 300_000
+const LOCK_WAIT_MS: i64 = 15_000
+
+/// A failure reported to the agent.
+@derive(Eq, Show)
+pub struct Fault { pub message: str }
+
+pub fn io_fault(e: std.sys.IoError) -> Fault { Fault { message: "${e.path}: ${e.kind.message()}" } }
+
+pub fn now_ms() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000 }
+
+/// Like JavaScript's `toISOString`: always three digits after the second, so that times compare as text.
+pub fn iso(ms: i64) -> str {
+    let s = std.time.format_rfc3339(std.time.Timestamp { ns: ms / 1000 * 1_000_000_000 })
+    let rest = ms % 1000
+    let pad = if rest < 10 { "00" } else if rest < 100 { "0" } else { "" }
+    "${s[0..19]}.$pad${rest}Z"
+}
+
+pub fn now() -> str needs { std.sys.Clock } { iso(now_ms()) }
+
+/// Like nanoid: `n` characters of its alphabet.
+pub fn new_id(prefix: str, n: u64) -> str needs { std.sys.Random } fails { Fault } {
+    let alphabet = "useandom-26T198340PX75pxJACKVERYMINDBUSHWOLF_GQZbfghjklqvwyzrict"
+    let bytes = std.sys.Random.bytes(n) catch { _ => fail Fault { message: "No random bytes" } }
+    let id = prefix.clone()
+    for b in bytes {
+        let i = b.to_u64() & 63
+        id.push(alphabet[i..i + 1])
+    }
+    id
+}
+
+pub fn data_dir() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("SYNAPSE_DATA_DIR") is .Some(d) { return d }
+    std.path.join(std.sys.Env.var("HOME") ?? "/", ".synapse/data")
+}
+
+pub fn mindmap_file(id: str) -> str needs { std.sys.Env } { std.path.join(data_dir(), "$id.json") }
+
+/// `.None` if there's no such mindmap.
+pub fn read_doc(id: str) -> Option<Doc> needs { std.sys.Fs, std.sys.Env } fails { Fault } {
+    let file = mindmap_file(id)
+    let raw = std.sys.Fs.read_text(file) catch {
+        std.sys.IoError { kind, path } => {
+            if kind is .NotFound { return .None }
+            fail Fault { message: "Mindmap \"$id\" can't be read: $path: ${kind.message()}" }
+        }
+        std.Malformed { .. } => fail Fault { message: "Mindmap \"$id\" can't be read: not UTF-8" }
+    }
+    let doc = std.json.decode<Doc>(raw) catch { e => fail Fault { message: "Mindmap \"$id\" can't be read: not a valid mindmap (${e.format()})" } }
+    if tree_fault(doc) is .Some(why) { fail Fault { message: "Mindmap \"$id\" can't be read: not a valid mindmap ($why)" } }
+    .Some(doc)
+}
+
+pub fn load(id: str) -> Doc needs { std.sys.Fs, std.sys.Env } fails { Fault } {
+    match move read_doc(id)? {
+        .Some(d) => d
+        .None => fail Fault { message: "Mindmap \"$id\" not found." }
+    }
+}
+
+/// Written to a file of its own first, then renamed over the old one.
+fn write_doc(file: str, doc: Doc) needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { Fault } {
+    if tree_fault(doc) is .Some(why) { fail Fault { message: why } }
+    let tmp = "$file.${std.sys.Process.pid()}.${new_id("", 12)?}.tmp"
+    let text = std.json.encode_pretty(doc)
+    try {
+        std.sys.write_text(tmp, text)?
+        std.sys.Fs.rename(tmp, file)?
+    } catch {
+        e => {
+            let _ = try std.sys.Fs.remove(tmp)
+            fail io_fault(e)
+        }
+    }
+}
+
+fn is_running(pid: u64) -> bool needs { std.sys.Process } {
+    try { std.sys.Process.kill(pid, 0)?; true } catch { e => e.code != std.os.ESRCH }
+}
+
+fn lock_owner(lock: str) -> u64 needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(lock) ?? ""
+    std.num.parse_u64(text) ?? 0
+}
+
+/// How long ago `file` was written; `.None` if it's gone.
+fn age_ms(file: str) -> Option<i64> needs { std.sys.Fs, std.sys.Clock } {
+    let st: Option<std.sys.Stat> = (try std.sys.Fs.stat(file)).ok()
+    if st is .Some(s) { return .Some(now_ms() - s.modified.ns / 1_000_000) }
+    .None
+}
+
+fn is_stale(lock: str) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Process } {
+    let .Some(age) = age_ms(lock) else { return false }
+    let pid = lock_owner(lock)
+    if pid != 0 { age > MAX_LOCK_MS || !is_running(pid) } else { age > STALE_LOCK_MS }
+}
+
+/// Creates `file` holding `text`; false if it's already there.
+fn create_new(file: str, text: str) -> bool needs { std.sys.Fs } fails { Fault } {
+    let fd = std.sys.Fs.open(file, .CreateNew) catch {
+        e => {
+            if e.kind is .Exists { return false }
+            fail io_fault(e)
+        }
+    }
+    let wrote = try std.sys.Fs.write_all(fd, text)
+    std.sys.Fs.close_quiet(move fd)
+    if wrote is .Err(e) { fail io_fault(e) }
+    true
+}
+
+/// Only the holder of `<lock>.break` removes a stale lock, after looking again: see breakLock in src/store.ts.
+fn break_lock(lock: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Fault } {
+    let guard = "$lock.break"
+    if !create_new(guard, "")? {
+        if age_ms(guard) is .Some(age) && age > STALE_LOCK_MS { let _ = try std.sys.Fs.remove(guard) }
+        return
+    }
+    if is_stale(lock) { let _ = try std.sys.Fs.remove(lock) }
+    let _ = try std.sys.Fs.remove(guard)
+}
+
+fn take_lock(lock: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Fault } {
+    let give_up = now_ms() + LOCK_WAIT_MS
+    while !create_new(lock, "${std.sys.Process.pid()}")? {
+        if is_stale(lock) { break_lock(lock)? }
+        if now_ms() >= give_up { fail Fault { message: "Gave up after 15s waiting for process ${lock_owner(lock)}. If it's stuck, stop it or delete $lock." } }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+fn release_lock(lock: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(lock) }
+
+fn lock_file(id: str) -> str needs { std.sys.Env } { "${mindmap_file(id)}.lock" }
+
+/// Take the lock of mindmap `id`, creating the data directory if it isn't there yet.
+fn hold(id: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { Fault } {
+    std.sys.Fs.make_dir_all(data_dir()) catch { e => fail io_fault(e) }
+    take_lock(lock_file(id))?
+}
+
+/// Write a new mindmap.
+pub fn save(mut doc: Doc) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random } fails { Fault } {
+    doc.updated_at = now()
+    hold(doc.id)?
+    let wrote = try write_doc(mindmap_file(doc.id), doc)
+    release_lock(lock_file(doc.id))
+    wrote?
+}
+
+/// Read a mindmap, change it with `mutate` and write it, all under its lock. Nothing is written if `mutate` fails.
+pub fn update<T>(id: str, mutate: (mut Doc) -> Result<T, Fault>) -> T needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random } fails { Fault } {
+    hold(id)?
+    let result = change(id, mutate)
+    release_lock(lock_file(id))
+    result?
+}
+
+fn change<T>(id: str, mutate: (mut Doc) -> Result<T, Fault>) -> Result<T, Fault> needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random } {
+    let doc = (try load(id))?
+    doc.updated_at = now()
+    let result = mutate(mut doc)?
+    (try write_doc(mindmap_file(id), doc))?
+    .Ok(result)
+}
+
+pub fn remove(id: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { Fault } {
+    hold(id)?
+    let removed = try std.sys.Fs.remove(mindmap_file(id))
+    if removed.is_ok() { let _ = try std.sys.Fs.remove(std.path.join(data_dir(), "$id.questions")) }
+    release_lock(lock_file(id))
+    if removed is .Err(e) {
+        if e.kind is .NotFound { fail Fault { message: "Mindmap \"$id\" not found." } }
+        fail io_fault(e)
+    }
+}
+
+/// Tell every server watching `workspace` that `id` collects its changes from now on.
+pub fn claim(workspace: str, id: str) needs { std.sys.Fs, std.sys.Env } {
+    let hash = std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(workspace)))
+    let _ = try std.sys.write_text(std.path.join(data_dir(), "${hash[0..32]}.claim"), id)
+}
+
+fn is_file_event(message: str) -> bool {
+    message.starts_with("File create: ") || message.starts_with("File modify: ") || message.starts_with("File delete: ")
+}
+
+/// Newest first. A full log gives up its oldest file event, else its oldest entry.
+pub fn record(mut doc: Doc, move message: str, move node_id: Option<str>, move status: Option<str> = .None, move file: Option<str> = .None) needs { std.sys.Clock } {
+    let entry = Activity { timestamp: now(), message, node_id, file, status, removed_ids: .None }
+    let _ = try doc.activity_log.insert(0, move entry)
+    if doc.activity_log.len() <= MAX_ACTIVITY { return }
+    let drop = MAX_ACTIVITY
+    for i in 0..doc.activity_log.len() { if is_file_event(doc.activity_log[i].message) { drop = i } }
+    let _ = doc.activity_log.try_remove(drop)
+}

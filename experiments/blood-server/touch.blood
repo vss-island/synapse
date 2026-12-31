@@ -1,0 +1,90 @@
+/// Merging file touches and finding the node they belong to: src/model/file-stats.ts and file-touch.ts.
+namespace synapse_server
+
+fn is_auto(t: FileTouch) -> bool {
+    if t.source.is_some() { return true }
+    if t.summary is .Some(s) { s.starts_with("Auto-detected file ") } else { false }
+}
+
+fn or<T: std.Clone>(a: Option<T>, b: Option<T>) -> Option<T> { if a.is_some() { a.clone() } else { b.clone() } }
+
+/// A later change with the same kind and symbol replaces the earlier one.
+fn merge_changes(prev: Option<Vec<CodeChange>>, next: Option<Vec<CodeChange>>) -> Vec<CodeChange> {
+    let merged: Vec<CodeChange> = prev.clone() ?? []
+    let more: Vec<CodeChange> = next.clone() ?? []
+    for c in more {
+        match merged.find_index({ m => m.kind == c.kind && m.symbol == c.symbol }) {
+            .Some(i) => {
+                let detail = or(c.detail, merged[i].detail)
+                merged[i] = CodeChange { kind: c.kind.clone(), previous_symbol: c.previous_symbol.clone(), symbol: c.symbol.clone(), detail }
+            }
+            .None => merged.push(c.clone())
+        }
+    }
+    merged
+}
+
+/// Fold a later touch of the same file into an earlier one. A read never downgrades an edit, and a file
+/// created and then modified was still created.
+pub fn combine(prev: FileTouch, next: FileTouch) -> FileTouch {
+    let prev_auto = is_auto(prev)
+    let next_auto = is_auto(next)
+    let summary = if prev_auto && next_auto { or(next.summary, prev.summary) } else if prev_auto { next.summary.clone() } else if next_auto { prev.summary.clone() } else { or(next.summary, prev.summary) }
+    let source: Option<str> = if prev_auto && next_auto { or(next.source, prev.source) } else { .None }
+    if next.action == "read" && prev.action != "read" {
+        if prev_auto && !next_auto { return FileTouch { summary, source, ..prev.clone() } }
+        return prev.clone()
+    }
+    let lines = or(next.lines, prev.lines)
+    let symbols = or(next.symbols, prev.symbols)
+    if prev.action == "read" { return FileTouch { lines, symbols, summary, source, ..next.clone() } }
+    let action = next.action.clone()
+    let previous_path = next.previous_path.clone()
+    if next.action == "modify" && (prev.action == "create" || prev.action == "rename") {
+        action = prev.action.clone()
+        previous_path = prev.previous_path.clone()
+    }
+    FileTouch {
+        action, previous_path, changes: .Some(merge_changes(prev.changes, next.changes)), path: next.path.clone(),
+        lines, symbols, summary, timestamp: next.timestamp.clone(), source,
+    }
+}
+
+/// Record a touch on a node, merged with an earlier one of the same file or of a renamed file's old path.
+pub fn upsert_touch(mut node: Node, touch: FileTouch) {
+    let at = node.files.find_index({ f => f.path == touch.path })
+    if at.is_none() && touch.action == "rename" {
+        let old = touch.previous_path.clone() ?? ""
+        at = node.files.find_index({ f => f.path == old })
+    }
+    match at {
+        .Some(i) => { node.files[i] = combine(node.files[i], touch) }
+        .None => node.files.push(touch.clone())
+    }
+    node.updated_at = touch.timestamp.clone()
+}
+
+/// The given node, else the latest task in progress, else a "Touched Files" node under the root.
+pub fn touch_target(mut doc: Doc, node_id: Option<str>) -> u64 needs { std.sys.Clock, std.sys.Random } fails { Fault } {
+    if node_id is .Some(id) { return node_at(doc, id, "Node")? }
+    let best: Option<u64> = .None
+    let nodes = doc.nodes.values_view()
+    for i in 0..nodes.len() {
+        if !((nodes[i].status.clone() ?? "") == "in_progress") { continue }
+        let newer = match best { .Some(b) => nodes[i].updated_at > nodes[b].updated_at, .None => true }
+        if newer { best = .Some(i) }
+    }
+    if best is .Some(i) { return i }
+    for i in 0..nodes.len() {
+        if nodes[i].kind == "file" && nodes[i].label == "Touched Files" && (nodes[i].parent.clone() ?? "") == "root" { return i }
+    }
+    attach(mut doc, new_node("file", "Touched Files", "root", .None, .None)?)?
+}
+
+test "creating then modifying stays a create, and changes merge" {
+    let a = FileTouch { action: "create", previous_path: .None, changes: .Some([CodeChange { kind: "add", previous_symbol: .None, symbol: "f", detail: .Some("x") }]), path: "a.ts", lines: .None, symbols: .None, summary: .Some("made"), timestamp: "1", source: .None }
+    let b = FileTouch { action: "modify", previous_path: .None, changes: .Some([CodeChange { kind: "add", previous_symbol: .None, symbol: "f", detail: .None }]), path: "a.ts", lines: .None, symbols: .None, summary: .None, timestamp: "2", source: .None }
+    let c = combine(a, b)
+    assert c.action == "create" && c.timestamp == "2" && (c.summary ?? "") == "made"
+    assert (c.changes ?? []).len() == 1
+}

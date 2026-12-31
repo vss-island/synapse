@@ -1,0 +1,24 @@
+namespace watch_probe
+
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let args = std.os.args()
+    if args.len() == 0 { std.sys.Stdio.eprintln("usage: watch_probe FOLDER [--gitignore]"); return 1 }
+    try {
+        let config = watch.Config.new()
+        config.gitignore = args.len() > 1 && args[1] == "--gitignore"
+        let w = watch.Watch.open(move config)?
+        defer watch.Watch.close(move w)
+        if w.attach(args[0]).is_none() { std.sys.Stdio.eprintln("can't watch ${args[0]}"); return 1 }
+        std.sys.Stdio.eprintln("ready, ${w.count()} watches")
+        let batch: Vec<watch.Event> = []
+        while true {
+            let _ = w.next_batch(mut batch, 1000)?
+            for e in batch {
+                let kind = match e.kind { .Create => "create", .Update => "update", .Delete => "delete" }
+                std.sys.Stdio.eprintln("$kind ${e.path}")
+            }
+            batch.clear()
+        }
+        0
+    } catch { _ => { std.sys.Stdio.eprintln("watching failed"); 1 } }
+}

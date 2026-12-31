@@ -1,0 +1,178 @@
+/// The mindmap document, as src/model/schema.ts defines it. The JSON files are the contract with the viewer.
+namespace synapse_server
+
+/// A change to one symbol. `previousSymbol` is there for renames only.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct CodeChange {
+    pub kind: str
+    @std.Json(omit_empty: true)
+    pub previous_symbol: Option<str>
+    pub symbol: str
+    @std.Json(omit_empty: true)
+    pub detail: Option<str>
+}
+
+/// A file the agent touched. Reads have no `changes`; renames have a `previousPath`.
+@derive(std.Json, Eq)
+@std.Json(rename_all: "camelCase")
+pub struct FileTouch {
+    pub action: str
+    @std.Json(omit_empty: true)
+    pub previous_path: Option<str>
+    @std.Json(omit_empty: true)
+    pub changes: Option<Vec<CodeChange>>
+    pub path: str
+    @std.Json(omit_empty: true)
+    pub lines: Option<str>
+    @std.Json(omit_empty: true)
+    pub symbols: Option<Vec<str>>
+    @std.Json(omit_empty: true)
+    pub summary: Option<str>
+    pub timestamp: str
+    @std.Json(omit_empty: true)
+    pub source: Option<str>
+}
+
+/// Only tasks (plan, task, code) have a `status`; only the root has no `parent`.
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Node {
+    @std.Json(rename: "type")
+    pub kind: str
+    @std.Json(omit_empty: true)
+    pub status: Option<str>
+    pub parent: Option<str>
+    pub id: str
+    pub label: str
+    @std.Json(omit_empty: true)
+    pub notes: Option<str>
+    pub files: Vec<FileTouch>
+    pub children: Vec<str>
+    pub updated_at: str
+}
+
+@derive(std.Json)
+pub struct Link {
+    pub id: str
+    @std.Json(rename: "from")
+    pub source: str
+    pub to: str
+    pub label: str
+    pub style: str
+    @std.Json(omit_empty: true)
+    pub notes: Option<str>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Activity {
+    pub timestamp: str
+    pub message: str
+    @std.Json(omit_empty: true)
+    pub node_id: Option<str>
+    @std.Json(omit_empty: true)
+    pub file: Option<str>
+    @std.Json(omit_empty: true)
+    pub status: Option<str>
+    @std.Json(omit_empty: true)
+    pub removed_ids: Option<Vec<str>>
+}
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+pub struct Doc {
+    pub id: str
+    pub title: str
+    @std.Json(omit_empty: true)
+    pub workspace_path: Option<str>
+    @std.Json(omit_empty: true)
+    pub repo_path: Option<str>
+    @std.Json(omit_empty: true)
+    pub checkout: Option<std.json.Value>
+    pub created_at: str
+    pub updated_at: str
+    @std.Json(omit_empty: true)
+    pub archived_at: Option<str>
+    pub nodes: Map<str, Node>
+    pub links: Vec<Link>
+    /// Kept as it is: this trial has no write_handoff.
+    @std.Json(omit_empty: true)
+    pub handoff: Option<std.json.Value>
+    pub activity_log: Vec<Activity>
+}
+
+pub fn is_task_kind(kind: str) -> bool { kind == "plan" || kind == "task" || kind == "code" }
+
+pub fn is_child_kind(kind: str) -> bool {
+    match kind {
+        "plan" | "task" | "code" | "note" | "file" | "component" | "data_flow" | "hypothesis" | "decision" | "risk" => true,
+        _ => false,
+    }
+}
+
+pub fn is_status(s: str) -> bool {
+    match s { "planned" | "in_progress" | "completed" | "blocked" => true, _ => false }
+}
+
+/// Ids end up in file names, so they are restricted to nanoid's alphabet.
+pub fn is_id(s: str) -> bool {
+    if s.len() == 0 { return false }
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        let ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-'
+        if !ok { return false }
+    }
+    true
+}
+
+/// Whether the work is done: it has tasks and all are completed.
+pub fn is_finished(doc: Doc) -> bool {
+    let tasks: u64 = 0
+    for n in doc.nodes.values_view() {
+        if n.status is .Some(s) {
+            if s != "completed" { return false }
+            tasks += 1
+        }
+    }
+    tasks > 0
+}
+
+/// What is wrong with the tree, if anything: one root, every node reachable, parents and children agreeing.
+pub fn tree_fault(doc: Doc) -> Option<str> {
+    if !is_id(doc.id) { return .Some("Ids may only contain letters, digits, _ and -") }
+    if doc.activity_log.len() > MAX_ACTIVITY { return .Some("Too big: expected array to have <=100 items") }
+    let keys = doc.nodes.keys_view()
+    let nodes = doc.nodes.values_view()
+    for i in 0..keys.len() {
+        let key: view str = keys[i]
+        if nodes[i].id != key { return .Some("Node stored under \"$key\" has id \"${nodes[i].id}\"") }
+        if nodes[i].kind == "root" {
+            if key != "root" { return .Some("Only \"root\" may be the root") }
+        } else {
+            if !is_child_kind(nodes[i].kind) || is_task_kind(nodes[i].kind) != nodes[i].status.is_some() { return .Some("Invalid input") }
+            let parent: str = nodes[i].parent.clone() ?? ""
+            match doc.nodes.get_view_str(parent) {
+                .Some(p) => if !p.children.contains(key) { return .Some("Parent \"$parent\" does not list it as a child") }
+                .None => return .Some("Parent \"$parent\" does not exist")
+            }
+        }
+        for child in nodes[i].children {
+            let back = match doc.nodes.get_view_str(child) { .Some(c) => (c.parent.clone() ?? "") == key, .None => false }
+            if !back { return .Some("Child \"$child\" does not point back to \"$key\"") }
+        }
+    }
+    if !doc.nodes.contains_str("root") { return .Some("Node \"root\" must exist and be the root") }
+    let queue: Vec<str> = ["root"]
+    let seen: Set<str> = Set.new()
+    while queue.try_pop() is .Some(id) {
+        if !seen.insert(id.clone()) { return .Some("Child \"$id\" is listed twice") }
+        if doc.nodes.get_view_str(id) is .Some(n) { for c in n.children { queue.push(c.clone()) } }
+    }
+    if seen.len() != keys.len() { return .Some("A node is not reachable from the root") }
+    for l in doc.links {
+        if !doc.nodes.contains_str(l.source) { return .Some("Link source \"${l.source}\" does not exist") }
+        if !doc.nodes.contains_str(l.to) { return .Some("Link target \"${l.to}\" does not exist") }
+    }
+    .None
+}

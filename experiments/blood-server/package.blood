@@ -1,0 +1,11 @@
+/// A trial of Synapse's MCP server in Blood. Not shipped: see README.md.
+Package {
+    name: "synapse_server"
+    version: "0.0.1"
+    entry: "synapse_server.main"
+    toolchain: "0.0.28"
+    deps: [
+        Dep { name: "mcp", source: .Blood }
+        Dep { name: "mcp.stdio", source: .Blood, caps: [.Stdio] }
+    ]
+}
