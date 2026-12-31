@@ -109,7 +109,8 @@ export function load(id: MindmapId): Promise<MindmapDocument | null> {
 
 /** Note which version is saving `doc`, keeping a newer one: what that one wrote is still in there. */
 function stampVersion(doc: MindmapDocument): void {
-  if (doc.savedBy === undefined || !isNewer(doc.savedBy)) doc.savedBy = VERSION;
+  const saved = Saved.safeParse(doc);
+  if (!saved.success || !isNewer(saved.data.savedBy)) doc.savedBy = VERSION;
 }
 
 /**

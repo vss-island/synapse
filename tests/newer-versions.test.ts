@@ -121,6 +121,10 @@ describe("sharing the data directory with a newer version", () => {
     await saveFromTheFuture("mm_stamp");
     await store.update(MindmapId.parse("mm_stamp"), (doc) => void (doc.title = "Older touch"));
     expect(await onDisk("mm_stamp")).toMatchObject({ savedBy: NEWER, title: "Older touch" });
+
+    await writeFile(file("mm_stamp"), JSON.stringify({ ...emptyDoc("mm_stamp"), savedBy: "999-not-a-version" }));
+    await store.update(MindmapId.parse("mm_stamp"), (doc) => void (doc.title = "Fixed"));
+    expect(await onDisk("mm_stamp")).toMatchObject({ savedBy: VERSION });
   });
 
   it("doesn't rewrite a session only to record its version", async () => {
