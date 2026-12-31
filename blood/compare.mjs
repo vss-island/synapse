@@ -321,9 +321,42 @@ async function waiting(command) {
   return steps;
 }
 
+/** The mindmap can't be saved after an answer arrived: a limit on file size lets only the small questions file through. */
+async function unsaved([program, ...args]) {
+  const dir = temp("data");
+  const normal = normalizer();
+  const first = start([program, ...args], dir);
+  await first.open();
+  const made = JSON.parse((await first.call("create_mindmap", { title: "Full", initialPlan: [{ label: "Ask", notes: "n".repeat(400_000) }, { label: "Other", notes: "n".repeat(400_000) }] })).text);
+  const { mindmapId } = made;
+  const nodeId = made.nodes[0].id;
+  normal(`${mindmapId} ${nodeId}`);
+  const question = "Which key?";
+  await first.call("update_plan_status", { mindmapId, nodeId, status: "blocked", notes: question });
+  await first.close();
+  const file = path.join(dir, `${mindmapId}.questions`);
+  const stored = () => (existsSync(file) ? JSON.parse(readFileSync(file, "utf8"))[nodeId] : undefined);
+
+  // Ignoring the signal turns going over the limit into a failed write.
+  const limited = start(["bash", "-c", 'trap "" XFSZ; ulimit -f 100; exec "$@"', "limited", program, ...args], dir);
+  await limited.open();
+  const failing = limited.call("wait_for_answer", { mindmapId, nodeId, question });
+  await until("asking", stored);
+  sendAnswer(dir, mindmapId, "staging");
+  const { isError } = await failing;
+  const { answer, deliveredAt, pid, until: open } = stored() ?? {};
+  await limited.close();
+  const next = start([program, ...args], dir);
+  await next.open();
+  const { text } = await next.call("wait_for_answer", { mindmapId, nodeId, question });
+  await next.close();
+  assert.equal(JSON.parse(text).answer, "staging");
+  return [{ name: "unsaved", isError, answer, deliveredAt, pid, closed: open <= new Date().toISOString(), text: normal(text) }];
+}
+
 let differences = 0;
 const run = async (scenario) => ({ scenario, fromNode: await scenario(commands.node), fromBlood: await scenario(commands.blood) });
-for (const { scenario, fromNode, fromBlood } of await Promise.all([calls, otherTools, waiting].map(run))) {
+for (const { scenario, fromNode, fromBlood } of await Promise.all([calls, otherTools, waiting, unsaved].map(run))) {
   let different = 0;
   fromNode.forEach((step, i) => {
     try {

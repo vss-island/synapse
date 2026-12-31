@@ -10,6 +10,8 @@ const CLAUDE_CODE_WAIT_MS: i64 = 1_500_000
 const GRACE_MS: i64 = 20_000
 const PROGRESS_MS: i64 = 20_000
 pub const POLL_MS: i64 = 300
+/// How long closing a failed call's question waits for the lock: not long, as waiting for it may be what failed.
+const CLOSE_LOCK_MS: i64 = 1000
 
 const NO_ANSWER_YET: str = "No answer yet. The question is still open: don't assume an answer, and don't ask it again another way. Do any work that doesn't depend on it, then call wait_for_answer again with the same mindmapId, nodeId and question; do that soon, because the user can only answer while you're waiting. After about 30 minutes in total, end your turn and tell the user in chat what you're waiting for."
 
@@ -194,14 +196,22 @@ pub fn progress_of(mut w: Wait) -> Option<(i64, i64)> needs { std.sys.Clock } {
     .Some(((at - w.started_at + 500) / 1000, w.wait_ms / 1000))
 }
 
-/// Take away the question of a call that failed: this server is still running, so the viewer would go on offering
-/// to answer it. Written without the lock, which may be what failed.
+/// Close the question of a call that failed: this server is still running, so the viewer would go on offering to
+/// answer it. An answer already sent is kept, for when the agent asks again.
 fn abandon(mindmap_id: str, node_id: str, call: str) needs { std.sys.Host } {
+    // If a process is stuck holding the lock, nothing else can send an answer either: go on without it.
+    let held = try hold(mindmap_id, CLOSE_LOCK_MS)
     let questions = read_questions(mindmap_id)
-    let mine = match questions.get_view_str(node_id) { .Some(q) => q.call == call, .None => false }
-    if !mine { return }
-    let _ = questions.shift_remove(node_id.clone())
-    let _ = try write_questions(mindmap_id, questions)
+    if questions.get_cloned_str(node_id) is .Some(q) && q.call == call {
+        if q.answer.is_some() {
+            // It may be marked as delivered, if what failed was saving the mindmap after that.
+            questions.insert(node_id.clone(), Question { pid: .None, delivered_at: .None, until: now(), ..q.clone() })
+        } else {
+            let _ = questions.shift_remove(node_id.clone())
+        }
+        let _ = try write_questions(mindmap_id, questions)
+    }
+    if held.is_ok() { release(mindmap_id) }
 }
 
 /// Look whether the wait is over, and return the reply if so.

@@ -153,6 +153,9 @@ export async function update<T>(id: MindmapId, mutate: (doc: MindmapDocument) =>
   });
 }
 
+/** Run `fn` under a mindmap's lock without reading the mindmap, waiting at most `waitMs` for the lock. */
+export const locked = <T>(id: MindmapId, fn: () => T, waitMs: number): Promise<T> => withLock(filePath(id), async () => fn(), waitMs);
+
 /**
  * Archive or restore a mindmap. Leaves `updatedAt` alone, so archiving doesn't make a session look recent.
  * Returns null if the mindmap doesn't exist.
@@ -229,10 +232,10 @@ async function breakLock(lock: string): Promise<void> {
  * Run `fn` while holding `<file>.lock`, which holds the owner's pid. The MCP server and the viewer are
  * separate processes, so the lock is a file created with O_EXCL rather than anything in memory.
  */
-async function withLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
+async function withLock<T>(file: string, fn: () => Promise<T>, waitMs = LOCK_WAIT_MS): Promise<T> {
   await ensureDataDir();
   const lock = `${file}.lock`;
-  const giveUpAt = Date.now() + LOCK_WAIT_MS;
+  const giveUpAt = Date.now() + waitMs;
   for (;;) {
     try {
       const handle = await open(lock, "wx");
@@ -244,7 +247,7 @@ async function withLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
       if (await isStaleLock(lock)) await breakLock(lock);
       if (Date.now() >= giveUpAt) {
         const pid = await lockOwner(lock);
-        throw new Error(`Gave up after ${LOCK_WAIT_MS / 1000}s waiting for ${pid ? `process ${pid}` : "another process"} to finish with ${path.basename(file)}. If it's stuck, stop it or delete ${lock}.`);
+        throw new Error(`Gave up after ${waitMs / 1000}s waiting for ${pid ? `process ${pid}` : "another process"} to finish with ${path.basename(file)}. If it's stuck, stop it or delete ${lock}.`);
       }
       await new Promise((resolve) => setTimeout(resolve, 10));
     }

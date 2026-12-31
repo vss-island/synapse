@@ -26,6 +26,8 @@ export const waitFor = (client: string | undefined): number =>
 export const GRACE_MS = 20_000;
 const POLL_MS = 300;
 const PROGRESS_MS = 20_000;
+/** How long closing a failed call's question waits for the lock: not long, as waiting for it may be what failed. */
+const CLOSE_LOCK_MS = 1000;
 
 const after = (ms: number): Timestamp => Timestamp.parse(new Date(Date.now() + ms).toISOString());
 
@@ -129,13 +131,27 @@ export function waitForAnswer(
   const call = randomUUID();
   /**
    * A call that fails (the mindmap turned unreadable, say) must not leave its question open: its server is
-   * still running, so the box would stay. Written without the lock, which may be what failed.
+   * still running, so the box would stay. An answer already sent is kept, for when the agent asks again.
    */
-  const abandon = (id: MindmapId, node: NodeId): void => {
-    const questions = readQuestions(id);
-    if (questions[node]?.call !== call) return;
-    delete questions[node];
-    writeQuestions(id, questions);
+  const close = (): void => {
+    const questions = readQuestions(mindmapId);
+    const question = questions[nodeId];
+    if (question?.call !== call) return;
+    if (question.answer === undefined) delete questions[nodeId];
+    else {
+      // It may be marked as delivered, if what failed was saving the mindmap after that.
+      const { pid: _, deliveredAt: __, ...kept } = question;
+      questions[nodeId] = { ...kept, until: now() };
+    }
+    writeQuestions(mindmapId, questions);
+  };
+  const abandon = async (): Promise<void> => {
+    try {
+      // If a process is stuck holding the lock, nothing else can send an answer either: go on without it.
+      await store.locked(mindmapId, close, CLOSE_LOCK_MS).catch(close);
+    } catch {
+      // The call reports what failed first.
+    }
   };
   const run = async (): Promise<WaitOutcome | null> => {
     const questionId = await ask(mindmapId, nodeId, text, call, waitMs + graceMs);
@@ -172,8 +188,8 @@ export function waitForAnswer(
       await sleep(POLL_MS, undefined, { signal }).catch(() => {});
     }
   };
-  const wait = run().catch((err: unknown) => {
-    abandon(mindmapId, nodeId);
+  const wait = run().catch(async (err: unknown) => {
+    await abandon();
     throw err;
   });
   waits.add(wait);

@@ -169,7 +169,7 @@ fn untuck_into(c: std.json.Cursor, mut out: std.bytes.Bytes) fails { std.json.Ba
                     let unknown = f.value
                     while unknown.next_field()? is .Some(u) {
                         // A node or touch that has changed its kind may have got a field of its own by that name.
-                        if has_field(c, u.key_str()?)? { continue }
+                        if !u.key_eq(MORE) && has_field(c, u.key_str()?)? { continue }
                         push_key(mut out, u.key_raw, first)
                         first = false
                         out.push_bytes(u.value.raw()?)
@@ -239,6 +239,11 @@ test "unknown fields come back where they were" {
 
 test "a field that became known is saved once" {
     assert untuck(r#"{"type":"task","status":"planned","$more":{"status":{"odd":1},"x":2}}"#) == r#"{"type":"task","status":"planned","x":2}"#
+}
+
+test "an unknown field with the name used here comes back" {
+    let text = r#"{"id":"mm_1","links":[],"$more":{"a":1},"x":2}"#
+    assert untuck(tuck(text, .Doc)?) == text
 }
 
 test "a file without unknown fields stays as it is" {

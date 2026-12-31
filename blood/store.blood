@@ -172,23 +172,25 @@ fn break_lock(lock: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fa
     let _ = try std.sys.Fs.remove(guard)
 }
 
-fn take_lock(lock: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Fault } {
-    let give_up = now_ms() + LOCK_WAIT_MS
+fn take_lock(lock: str, wait_ms: i64) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Fault } {
+    let give_up = now_ms() + wait_ms
     while !create_new(lock, "${std.sys.Process.pid()}")? {
         if is_stale(lock) { break_lock(lock)? }
-        if now_ms() >= give_up { fail Fault { message: "Gave up after 15s waiting for process ${lock_owner(lock)} to finish with this mindmap. If it's stuck, stop it or delete $lock." } }
+        if now_ms() >= give_up { fail Fault { message: "Gave up after ${wait_ms / 1000}s waiting for process ${lock_owner(lock)} to finish with this mindmap. If it's stuck, stop it or delete $lock." } }
         std.sys.Clock.sleep(std.time.millis(10))
     }
 }
 
 fn release_lock(lock: str) needs { std.sys.Fs } { let _ = try std.sys.Fs.remove(lock) }
 
+pub fn release(id: str) needs { std.sys.Fs, std.sys.Env } { release_lock(lock_file(id)) }
+
 fn lock_file(id: str) -> str needs { std.sys.Env } { "${mindmap_file(id)}.lock" }
 
 /// Take the lock of mindmap `id`, creating the data directory if it isn't there yet.
-fn hold(id: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { Fault } {
+pub fn hold(id: str, wait_ms: i64 = LOCK_WAIT_MS) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { Fault } {
     std.sys.Fs.make_dir_all(data_dir()) catch { e => fail io_fault(e) }
-    take_lock(lock_file(id))?
+    take_lock(lock_file(id), wait_ms)?
 }
 
 /// Note which version is saving `doc`, keeping a newer one: what that one wrote is still in there.
