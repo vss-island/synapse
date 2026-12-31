@@ -8,6 +8,7 @@ import * as store from "../src/store.js";
 import { headerMark, serverClass } from "../viewer/server-mark.js";
 import { emptyDoc } from "./fixtures.js";
 
+// The mark reads only these two fields, so the cast can leave out the rest.
 const listed = (server?: string, archivedAt?: string) => ({ ...(server ? { server } : {}), ...(archivedAt ? { archivedAt } : {}) }) as MindmapListItem;
 
 describe("the Blood server's mark in the viewer", () => {

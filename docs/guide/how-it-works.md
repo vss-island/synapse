@@ -19,7 +19,7 @@ npx can keep an agent on an older version than the viewer, so two versions may w
 
 - A save keeps every field the version doesn't know, wherever it is in the file.
 - Each save records the newest version that has saved the file, as `savedBy`.
-- A session last changed through the experimental [Blood server](../reference/cli#experimental-server) has `server: "blood"`, which is how the viewer knows to draw it with drops.
+- A session last changed through the experimental [Blood server](../reference/cli#experimental-server) has `server: "blood"`, which is how the viewer knows to draw it with drops. The 1.8.0 Node.js server keeps that field when it changes the session, so the drops can stay after it. Later versions remove it.
 - If a newer version saved something this one can't read, such as a new node type, the session is listed as unreadable with a message to [update Synapse](./clients#updating). The file isn't changed, and the viewer doesn't offer to delete it.
 
 Versions up to 1.7.0 do none of this. They drop the fields they don't know from any session they change.
