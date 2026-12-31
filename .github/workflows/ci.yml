@@ -22,4 +22,4 @@ jobs:
       - run: bun run typecheck
       - run: bun run test
       - run: bun run build
-      - uses: vss-island/kozuki@a58027392ccdcb30ac55ff26e2d955b344126f06 # fails on dead links
+      - uses: vss-island/kozuki@bb5866e79d9972db2ca7c87507948e581cf65459 # fails on dead links

@@ -1,0 +1,7 @@
+/// The theme of Synapse: the neuron on a blue night.
+/// What a theme can do: https://github.com/vss-island/kozuki/blob/main/docs/write/theme.md
+namespace theme
+
+pub fn theme() -> look.Theme {
+    look.cobalt().showing(look.neuron())
+}
