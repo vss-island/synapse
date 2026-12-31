@@ -8,7 +8,6 @@ const VCS_SETTLE_MS: i64 = 30_000
 /// A batch is recorded once its events pause for this long, or this long after its first event.
 const DEBOUNCE_MS: i64 = 600
 const MAX_WAIT_MS: i64 = 3_000
-const KEPT_REFRESH_MS: i64 = 1_000
 /// More touches than this from one batch are recorded as one activity entry, not attached.
 const MAX_BATCH_TOUCHES: u64 = 100
 /// How often to look for events: seldom while nothing changes, more often while a batch is coming in.
@@ -27,14 +26,14 @@ pub linear struct Workspace {
     priv skipped: Vec<str>
     /// Paths in the other tool and build folders that count: what git tracks and what the mindmap lists.
     priv kept: Set<str>
-    priv refreshed_at: i64
+    /// Git's index, and when it last changed: another commit or `git add` can change what's tracked.
+    priv index: Option<str>
+    priv index_ns: i64
     /// Path to whether it appeared or disappeared in this batch, rather than only changing.
     priv pending: Map<str, bool>
     priv batch_start: i64 = 0
     priv flush_at: Option<i64> = .None
     priv deadline: i64 = 0
-    /// Where git locks the index while a checkout, merge or reset rewrites the tree.
-    priv index_lock: Option<str>
 }
 
 pub linear struct Workspaces { priv list: Vec<Workspace> }
@@ -58,12 +57,20 @@ pub fn Workspaces.close(move s: Workspaces) needs { std.sys.Fs } {
     list.drain_with({ move w => close(move w) })
 }
 
-fn drop_at(mut s: Workspaces, i: u64) needs { std.sys.Fs } {
-    match move s.list.try_remove(i) { .Some(w) => close(move w), .None => () }
+fn drop_at(mut s: Workspaces, i: u64) needs { std.sys.Fs, std.sys.Stdio } {
+    match move s.list.try_remove(i) {
+        .Some(w) => {
+            std.sys.Stdio.eprintln("[synapse] stopped watching ${printable(w.dir)}")
+            close(move w)
+        }
+        .None => ()
+    }
 }
 
+fn say_watching(dir: str, id: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("[synapse] watching ${printable(dir)} for $id") }
+
 /// Stop recording file changes into a mindmap.
-pub fn Workspaces.stop(mut s: Workspaces, id: str) needs { std.sys.Fs } {
+pub fn Workspaces.stop(mut s: Workspaces, id: str) needs { std.sys.Fs, std.sys.Stdio } {
     let i = s.list.len()
     while i > 0 {
         i -= 1
@@ -86,6 +93,11 @@ fn to_skip(kept: Set<str>) -> Vec<str> {
     let used: Set<str> = Set.new()
     for path in kept.items_view() { for part in path.split("/") { let _ = used.insert(part.clone()) } }
     fallback_segments().filter({ s => !used.contains(s) })
+}
+
+fn modified_ns(file: Option<str>) -> i64 needs { std.sys.Fs } {
+    let .Some(f) = file else { return 0 }
+    match try std.sys.Fs.stat(f) { .Ok(st) => st.modified.ns, .Err(_) => 0 }
 }
 
 fn open_watch(dir: str, skipped: Vec<str>) -> watch.Watch needs { std.sys.Fs } fails { Fault } {
@@ -115,7 +127,10 @@ pub fn Workspaces.collect(mut s: Workspaces, id: str, path: str) needs { std.sys
     }
     for k in 0..s.list.len() {
         if s.list[k].dir == dir {
-            s.list[k].mindmap_id = id.clone()
+            if s.list[k].mindmap_id != id {
+                s.list[k].mindmap_id = id.clone()
+                say_watching(dir, id)
+            }
             return
         }
     }
@@ -125,9 +140,10 @@ pub fn Workspaces.collect(mut s: Workspaces, id: str, path: str) needs { std.sys
     let skipped = to_skip(kept)
     match move (try open_watch(dir, skipped)) {
         .Ok(events) => {
-            let lock = git(dir, ["rev-parse", "--git-path", "index.lock"]).trim()
-            let index_lock: Option<str> = if lock.len() == 0 { .None } else if std.path.is_abs(lock) { .Some(lock) } else { .Some(std.path.join(dir, lock)) }
-            s.list.push_linear(Workspace { mindmap_id: id.clone(), dir: dir.clone(), real: std.sys.Fs.resolve(dir) ?? dir.clone(), events: move events, skipped, kept, refreshed_at: now_ms(), pending: Map.new(), index_lock })
+            let at = git(dir, ["rev-parse", "--git-path", "index"]).trim()
+            let index: Option<str> = if at.len() == 0 { .None } else if std.path.is_abs(at) { .Some(at) } else { .Some(std.path.join(dir, at)) }
+            s.list.push_linear(Workspace { mindmap_id: id.clone(), dir: dir.clone(), real: std.sys.Fs.resolve(dir) ?? dir.clone(), events: move events, skipped, kept, index_ns: modified_ns(index), index, pending: Map.new() })
+            say_watching(dir, id)
         }
         // It may fail on mounts that can't be watched. The tools work without it.
         .Err(f) => std.sys.Stdio.eprintln("[synapse] watcher: ${f.message}")
@@ -143,7 +159,8 @@ pub fn Workspaces.pump(mut s: Workspaces, finish: bool = false) needs { std.sys.
         let at = now_ms()
         let due = match s.list[i].flush_at { .Some(t) => finish || at >= t, .None => false }
         if keep && due {
-            let locked = match s.list[i].index_lock { .Some(l) => std.sys.Fs.exists(l) ?? false, .None => false }
+            // Git locks the index while a checkout, merge or reset rewrites the tree.
+            let locked = match s.list[i].index { .Some(file) => std.sys.Fs.exists("$file.lock") ?? false, .None => false }
             // A long checkout moves HEAD last, so a batch recorded now would look like edits. Wait for git, but
             // not for a lock a crashed git left behind.
             if locked && !finish && at - s.list[i].batch_start < VCS_SETTLE_MS { s.list[i].flush_at = .Some(at + DEBOUNCE_MS) } else {
@@ -172,6 +189,12 @@ fn relative_to(w: Workspace, path: str) -> Option<str> {
 
 /// Whether the watcher is still of use.
 fn take_events(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } {
+    // In a linked worktree the index is outside the watched directory, so look at it rather than wait for an event.
+    let index_ns = modified_ns(w.index)
+    if index_ns != w.index_ns {
+        w.index_ns = index_ns
+        refresh(mut w, [])
+    }
     let batch: Vec<watch.Event> = []
     // Without waiting: what has arrived until now.
     let got = try w.events.next_batch(mut batch, 0)
@@ -186,10 +209,9 @@ fn take_events(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } {
     }
     if batch.len() == 0 { return true }
     let at = now_ms()
-    if at - w.refreshed_at >= KEPT_REFRESH_MS { refresh(mut w, []) }
     for e in batch {
         let .Some(path) = relative_to(w, e.path) else { continue }
-        if path.trim().len() == 0 || should_ignore(path, w.kept.contains(path)) { continue }
+        if trimmed(path).len() == 0 || should_ignore(path, w.kept.contains(path)) { continue }
         if w.pending.len() == 0 { w.batch_start = at }
         let renamed = !(e.kind is .Update) || (w.pending.get_cloned_str(path) ?? false)
         w.pending.insert(path, renamed)
@@ -203,7 +225,6 @@ fn take_events(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } {
 fn refresh(mut w: Workspace, listed: Vec<str>) needs { std.sys.Host } {
     for p in tracked_in_fallback(w.dir) { let _ = w.kept.insert(p.clone()) }
     for p in listed { let _ = w.kept.insert(p.clone()) }
-    w.refreshed_at = now_ms()
     let skipped = to_skip(w.kept)
     if skipped.len() >= w.skipped.len() { return }
     match move (try open_watch(w.dir, skipped)) {

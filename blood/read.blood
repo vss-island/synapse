@@ -29,7 +29,7 @@ fn mermaid_string(text: str) -> str {
     let out = "\""
     let space = false
     for c in text.chars() {
-        if std.text.is_whitespace(c) {
+        if is_space(c) {
             if !space { out.push(" ") }
             space = true
             continue

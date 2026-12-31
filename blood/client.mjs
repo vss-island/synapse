@@ -7,10 +7,11 @@ export const commandOf = (name) => {
   return value.split(" ");
 };
 
-export function start([program, ...args], dataDir, extraEnv = {}) {
+export function start([program, ...args], dataDir, extraEnv = {}, stderr = process.env.SHOW_STDERR ? "inherit" : "ignore") {
   const startedAt = performance.now();
-  const child = spawn(program, args, { env: { ...process.env, SYNAPSE_DATA_DIR: dataDir, ...extraEnv }, stdio: ["pipe", "pipe", process.env.SHOW_STDERR ? "inherit" : "ignore"] });
+  const child = spawn(program, args, { env: { ...process.env, SYNAPSE_DATA_DIR: dataDir, ...extraEnv }, stdio: ["pipe", "pipe", stderr] });
   const waiting = new Map();
+  const notifications = [];
   let buffer = "";
   let nextId = 1;
   child.stdout.setEncoding("utf8").on("data", (chunk) => {
@@ -18,6 +19,7 @@ export function start([program, ...args], dataDir, extraEnv = {}) {
     for (let end = buffer.indexOf("\n"); end >= 0; end = buffer.indexOf("\n")) {
       const message = JSON.parse(buffer.slice(0, end));
       buffer = buffer.slice(end + 1);
+      if (message.method) notifications.push(message);
       waiting.get(message.id)?.(message);
       waiting.delete(message.id);
     }
@@ -34,16 +36,21 @@ export function start([program, ...args], dataDir, extraEnv = {}) {
     for (const answer of waiting.values()) answer({ error: { message: `${program} exited with ${code}` } });
   });
   return {
+    child,
+    exited,
     pid: child.pid,
+    notifications,
+    lastId: () => nextId - 1,
+    send,
     startedAt,
     request,
-    async open() {
-      const answer = await request("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "trial", version: "1" } });
+    async open(name = "trial") {
+      const answer = await request("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name, version: "1" } });
       send({ method: "notifications/initialized" });
       return answer.result;
     },
-    async call(name, args) {
-      const { result, error } = await request("tools/call", { name, arguments: args });
+    async call(name, args, extra = {}) {
+      const { result, error } = await request("tools/call", { name, arguments: args, ...extra });
       if (error) return { text: error.message, isError: true };
       return { text: result.content[0].text, isError: result.isError === true };
     },

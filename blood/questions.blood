@@ -118,7 +118,7 @@ fn task_status(doc: Doc, node_id: str) -> Option<str> {
 pub fn begin_wait(call_id: mcp.CallId, raw: str, client: str, mut todo: Todo) -> Result<Wait, str> needs { std.sys.Host } fails { Fault } {
     let a = args<AskArgs>(raw, "wait_for_answer")?
     check_id(a.mindmap_id)?
-    let text = a.question.trim()
+    let text = trimmed(a.question)
     if text.len() == 0 || length(text) > 4000 { fail bad("Invalid input for wait_for_answer: question must have 1 to 4000 characters") }
     let doc = load(a.mindmap_id)?
     if collects_changes(doc) && doc.workspace_path is .Some(dir) { todo.collect = .Some(Collect { id: doc.id.clone(), dir: dir.clone() }) }

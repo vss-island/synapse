@@ -213,12 +213,12 @@ pub fn git_changes(dir: str) -> Vec<FileTouch> needs { std.sys.Fs, std.sys.Proce
         let action = if code.contains("?") || code.contains("A") { "create" } else if code.contains("D") { "delete" } else { "modify" }
         let changed = to.clone()
         if from is .Some(old) {
-            if old.trim().len() == 0 { action = "create" } else if to.trim().len() == 0 {
+            if trimmed(old).len() == 0 { action = "create" } else if trimmed(to).len() == 0 {
                 action = "delete"
                 changed = old.clone()
             } else { action = "rename" }
         }
-        if changed.trim().len() == 0 { continue }
+        if trimmed(changed).len() == 0 { continue }
         let stat: str = match stats.get_view_str(path) { .Some(s) => " ($s)", .None => "" }
         changes.push(FileTouch {
             action: action.clone(), previous_path: if action == "rename" { from.clone() } else { .None }, changes: .Some([]), path: changed,

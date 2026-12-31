@@ -227,7 +227,7 @@ pub fn change_kinds() -> Vec<str> { ["add", "modify", "fix", "refactor", "rename
 pub fn is_style(s: str) -> bool { match s { "solid" | "dashed" | "animated" => true, _ => false } }
 
 fn touch_fault(t: FileTouch) -> bool {
-    if !is_action(t.action) || t.path.trim().len() == 0 || (t.action == "rename" && t.previous_path.is_none()) { return true }
+    if !is_action(t.action) || trimmed(t.path).len() == 0 || (t.action == "rename" && t.previous_path.is_none()) { return true }
     if t.action == "read" { return false }
     if t.changes is .Some(changes) {
         let kinds = change_kinds()
