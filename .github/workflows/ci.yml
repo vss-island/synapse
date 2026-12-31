@@ -22,7 +22,7 @@ jobs:
       - run: bun run typecheck
       - run: bun run test
       - run: bun run build
-      - uses: vss-island/kozuki@bb5866e79d9972db2ca7c87507948e581cf65459 # fails on dead links
+      - uses: vss-island/kozuki@fba86bf0d90be55d9ed48b93569f618bb0645380 # fails on dead links
 
   # The experimental server in blood/: built and compared with the Node one wherever it's offered.
   blood:
