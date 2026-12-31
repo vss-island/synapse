@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline/promises";
 import { parseArgs } from "node:util";
+import { BloodServerError } from "./blood-server.js";
 import { errorCode } from "./errors.js";
 import { CLIENTS, init, isClientId } from "./installer.js";
 import * as store from "./store.js";
@@ -12,7 +13,10 @@ const HELP = `synapse-mindmap ${VERSION}: live mindmap of your coding agent's pl
 
 Usage:
   npx synapse-mindmap init [--client <id>]... [--yes] [--force] [--dry-run]
+                           [--experimental-blood]
       Register the Synapse MCP server with your coding agents.
+      --experimental-blood uses a small server written in Blood instead of the Node.js one.
+      Run init --force without it to go back.
       Client ids: ${CLIENTS.map((c) => c.id).join(", ")}
   npx synapse-mindmap viewer [--port <n>] [--open]
       Start the live viewer (default port ${DEFAULT_VIEWER_PORT}, or the next free one).
@@ -48,6 +52,7 @@ async function runInit(args: string[]): Promise<void> {
       yes: { type: "boolean", short: "y" },
       force: { type: "boolean" },
       "dry-run": { type: "boolean" },
+      "experimental-blood": { type: "boolean" },
     },
   });
   const unknown = (values.client ?? []).filter((id) => !isClientId(id));
@@ -63,6 +68,7 @@ async function runInit(args: string[]): Promise<void> {
       yes: values.yes,
       force: values.force,
       dryRun: values["dry-run"],
+      experimentalBlood: values["experimental-blood"],
       confirm: rl ? async (question) => !/^n/i.test((await rl.question(`${question} [Y/n] `)).trim()) : undefined,
     });
     if (!values["dry-run"]) {
@@ -74,6 +80,9 @@ async function runInit(args: string[]): Promise<void> {
       console.log("  npx synapse-mindmap viewer --open");
     }
     if (Object.values(outcomes).includes("failed")) process.exitCode = 1;
+  } catch (err) {
+    if (err instanceof BloodServerError) fail(err.message);
+    throw err;
   } finally {
     rl?.close();
   }

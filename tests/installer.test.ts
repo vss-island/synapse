@@ -1,7 +1,7 @@
-import { describe, it, beforeAll, afterAll, expect } from "bun:test";
+import { describe, it, beforeAll, beforeEach, afterAll, expect } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
@@ -115,5 +115,58 @@ describe("synapse-mindmap init", () => {
     for (const name of ["Claude Code", "Cursor", "OpenCode", "Codex"]) expect(all.output).toContain(`▸ ${name}`);
     expect(all.output).not.toContain("Claude Desktop");
     expect(existsSync(path.join(home, "Library", "Application Support", "Claude"))).toBe(false);
+  });
+
+  describe("--experimental-blood", () => {
+    const VERSION = (JSON.parse(readFileSync(path.join(import.meta.dir, "..", "package.json"), "utf-8")) as { version: string }).version;
+    const mcpJson = () => path.join(home, ".cursor", "mcp.json");
+    const installed = () => path.join(home, ".synapse", "bin", "synapse-mcp");
+
+    /** A program that says it's the given version, where the package keeps the one for this platform. */
+    async function bundle(script: string) {
+      const native = path.join(tmp, "native");
+      const file = path.join(native, `${process.platform}-${process.arch}`, "synapse-mcp");
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, `#!/bin/sh\n${script}\n`);
+      env.SYNAPSE_NATIVE_DIR = native;
+    }
+    beforeEach(async () => {
+      delete env.SYNAPSE_NATIVE_DIR;
+      await mkdir(path.dirname(mcpJson()), { recursive: true });
+      await rm(mcpJson(), { force: true });
+      await rm(path.join(home, ".synapse", "bin"), { recursive: true, force: true });
+    });
+
+    it("points the client straight at a copy that stays, and init --force goes back", async () => {
+      await bundle(`echo ${VERSION}`);
+      const dry = init("--client", "cursor", "--experimental-blood", "--dry-run");
+      expect(dry.output).toContain(installed());
+      expect(existsSync(installed()) || existsSync(mcpJson())).toBe(false);
+
+      expect(init("--client", "cursor", "--yes", "--experimental-blood").code).toBe(0);
+      const { synapse } = (await readJson(mcpJson())).mcpServers;
+      expect(synapse).toMatchObject({ command: installed(), args: [] });
+      expect(synapse.env.PATH.split(":")).toContain("/usr/bin");
+      expect(spawnSync(installed(), ["--version"], { encoding: "utf-8" }).stdout.trim()).toBe(VERSION);
+      expect(await readdir(path.dirname(installed()))).toEqual(["synapse-mcp"]);
+
+      expect(init("--client", "cursor", "--yes", "--force").code).toBe(0);
+      expect((await readJson(mcpJson())).mcpServers.synapse).toMatchObject({ command: "npx", args: ["-y", "synapse-mindmap", "mcp"] });
+    });
+
+    it("changes nothing when there's none for this platform, it doesn't run, or it's another version", async () => {
+      env.SYNAPSE_NATIVE_DIR = path.join(tmp, "nothing-here");
+      const missing = init("--client", "cursor", "--yes", "--experimental-blood");
+      expect(missing.code).toBe(1);
+      expect(missing.output).toContain(`isn't available for ${process.platform}-${process.arch}`);
+
+      for (const script of ["echo not for this computer >&2; exit 1", "echo 0.0.1"]) {
+        await bundle(script);
+        const broken = init("--client", "cursor", "--yes", "--experimental-blood");
+        expect(broken.code).toBe(1);
+        expect(broken.output).toContain("Nothing was changed");
+      }
+      expect(existsSync(mcpJson()) || existsSync(installed())).toBe(false);
+    });
   });
 });

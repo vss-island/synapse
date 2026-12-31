@@ -262,7 +262,7 @@ async function waiting(command) {
       normal(`${mindmapId} ${ask} ${note}`);
       const questions = `${mindmapId}.questions`;
       const wait = (question = "Which key?", nodeId = ask, extra) => server.call("wait_for_answer", { mindmapId, nodeId, question }, extra);
-      const asked = (question = "Which key?") => until("asking", () => existsSync(path.join(dir, questions)) && readFileSync(path.join(dir, questions), "utf8").includes(question));
+      const asked = (question = "Which key?") => until("asking", () => JSON.parse(readFileSync(path.join(dir, `${mindmapId}.json`), "utf8")).nodes[ask].notes === question);
       const seen = [];
       steps[at] = { how, seen };
       if (how === "refused") {

@@ -1,0 +1,32 @@
+name: Build the Blood server
+description: Builds the experimental MCP server in blood/ for this runner's platform, into native/<platform>-<arch>/.
+
+outputs:
+  platform:
+    description: The platform, as Node.js names it (darwin-arm64)
+    value: ${{ steps.build.outputs.platform }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Blood
+      shell: bash
+      run: |
+        version=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' blood/package.blood)
+        curl -fsSL "https://raw.githubusercontent.com/anomalyco/blood/v$version/tools/install/install.sh" -o "$RUNNER_TEMP/install-blood.sh"
+        sh "$RUNNER_TEMP/install-blood.sh" --version "$version"
+        echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+    - name: Build
+      id: build
+      shell: bash
+      working-directory: blood
+      env:
+        BLOOD_CPU: generic # by default it's only for CPUs like the one that builds it
+      run: |
+        platform=$(node -p '`${process.platform}-${process.arch}`')
+        mkdir -p "../native/$platform"
+        blood build --release --opt z -o "../native/$platform/synapse-mcp"
+        ls -l "../native/$platform"
+        test "$("../native/$platform/synapse-mcp" --version)" = "$(node -p 'require("../package.json").version')" ||
+          { echo "::error::blood/catalog.blood is for another version: run npm run build && node blood/catalog.mjs"; exit 1; }
+        echo "platform=$platform" >> "$GITHUB_OUTPUT"
