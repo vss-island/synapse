@@ -19,7 +19,7 @@ Without a command, `synapse-mindmap` prints the help text when run in a terminal
 ## `init`
 
 ```sh
-npx synapse-mindmap init [--client <id>]... [--yes] [--force] [--dry-run]
+npx synapse-mindmap init [--client <id>]... [--yes] [--force] [--dry-run] [--experimental-blood]
 ```
 
 Registers the Synapse MCP server with your coding agents and creates the data directory.
@@ -30,6 +30,7 @@ Registers the Synapse MCP server with your coding agents and creates the data di
 | `--yes`, `-y` | Don't prompt. Configure every selected client |
 | `--force` | Replace an existing `synapse` entry. Without it, clients that are already configured are skipped |
 | `--dry-run` | Print what would change and write nothing |
+| `--experimental-blood` | Set up the [experimental server](#experimental-server) instead of the Node.js one |
 
 Without `--client`, `init` only selects the clients it detects:
 
@@ -56,6 +57,21 @@ The Claude Desktop and Cursor entry looks like this:
 Before editing a JSON config, `init` copies it to `<file>.bak-<timestamp>`, using an ISO timestamp with `:` and `.` replaced by `-`. Then it writes the new file atomically. If an existing file isn't plain JSON, for example because it has comments, `init` leaves it untouched and prints the snippet to add yourself. That client counts as failed.
 
 When it's done, `init` prints where mindmaps are stored and, if it configured anything, suggests `npx synapse-mindmap viewer --open`. Restart each configured client, or reconnect its MCP servers. Manual setup for every client, including Windsurf, is covered in [Connecting Clients](../guide/clients).
+
+### Experimental server
+
+```sh
+npx synapse-mindmap init --experimental-blood --force
+```
+
+This sets up a second version of the MCP server, written in [Blood](https://github.com/anomalyco/blood), in place of the Node.js one. It has the same tools and uses the same mindmaps, so you can switch at any time, and agents on either server can share a session. It starts in a few milliseconds and uses about 4 MB of memory, where the Node.js server uses 66 to 115 MB. It's new, so expect rough edges.
+
+- **Platforms:** macOS on Apple Silicon, and Linux on x64 or arm64 with glibc 2.34 or newer. On other systems `init` says so and changes nothing.
+- **What it does:** copies the server to `~/.synapse/bin/synapse-mcp`, checks that the copy runs, and has your clients start that file directly, without `npx`. `--force` replaces the entry a client already has.
+- **Updating:** the copy doesn't change when a new Synapse comes out. Run `npx -y synapse-mindmap@latest init --experimental-blood --force` to update it.
+- **Going back:** run `npx synapse-mindmap init --force`, then restart your agent. You can delete `~/.synapse/bin` afterwards.
+
+The viewer is the same with both servers.
 
 ## `viewer`
 
@@ -95,4 +111,5 @@ The stdio MCP server. MCP clients start it, so you normally never run it yoursel
 | `1` | Unknown command or flag, unknown `--client` id, or invalid port |
 | `1` | `init` ran without a terminal and without `--yes` (or `--dry-run`) |
 | `1` | `init` failed to configure at least one client |
+| `1` | `init --experimental-blood` found no server that runs on this computer |
 | `1` | `viewer` was given an explicit port that's already in use |

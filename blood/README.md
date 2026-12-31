@@ -1,48 +1,55 @@
-# Trial: Synapse's MCP server in Blood
+# The experimental MCP server
 
-An experiment from 2026-12-31 to help decide whether to move the server to [Blood](https://github.com/anomalyco/blood). It isn't shipped, nothing uses it, and it isn't meant for main.
+Synapse's MCP server in [Blood](https://github.com/anomalyco/blood). `npx synapse-mindmap init --experimental-blood` sets it up in place of the Node.js one in `src/`, which stays the default. Both have the same tools and use the same data files and locks, so they can work on one mindmap at once. The viewer and the CLI exist only in TypeScript.
 
-## What it does
+## Build and check it
 
-It has 7 of the 17 tools: `create_mindmap`, `add_node`, `update_plan_status`, `log_file_touch`, `get_mindmap`, `list_mindmaps` and `delete_mindmap`. It reads and writes the same JSON files as the Node server, with the same lock, so both can work on one mindmap at once. It lists all 17 tools, so that starting it costs what it would with all of them, and answers the other 10 with an error.
-
-Not ported: the other 10 tools, the prompt, the file watcher, and cleaning up on signals. The replies to invalid input are worded differently, and `create_mindmap` doesn't record nested worktrees.
-
-`watch-probe/` is a separate small program that only shows what Blood's `watch` library costs.
-
-## Results
-
-Synapse 1.7.0 (main at 347e9a4) on Node 22.24 against Blood 0.0.28, on a 4-core Linux x86-64 cloud machine. Medians. Not measured on a Mac.
-
-| | Node | Blood |
-|---|---|---|
-| Start until `initialize` is answered | 139 ms | 2.7 ms |
-| `log_file_touch`, mindmap growing to 200 files | 2.9 ms | 0.9 ms |
-| Memory after start (resident) | 66 MB | 3.2 MB |
-| Memory after 201 calls (resident) | 113 MB | 3.7 MB |
-| 8 idle servers together (shared memory counted once) | 262 MB | 5 MB |
-
-Agents start the server with `npx`, and npm stays running next to it. Both packed as local npm packages and started that way, from npm's cache:
-
-| Through `npx` | Node | Blood |
-|---|---|---|
-| Start until `initialize` is answered | 661 ms | 396 ms |
-| Memory of everything started (shared memory counted once) | 111 MB | 63 MB, of which the server is 2 MB |
-
-- **npm route:** one package per platform plus a small main package works, tried with Linux only. The main package's launcher replaces itself with the binary through `process.execve`. Without that, which Node 20 doesn't have, a second Node process stays and the total is 75 MB.
-- **Cheaper step in Node:** bundling today's server into one file with esbuild took the start without npx from 135 to 94 ms, and to 79 ms with Node's compile cache. Memory went from 48 to 49 and 43 MB.
-- **Watching files:** `watch-probe` used 2.6 MB for a folder of 1,188 directories, or 2.4 MB following `.gitignore`. The Node server grew from 66 to 98 MB on the same folder.
-- **Same answers:** `compare.mjs` runs 143 steps on both; all agree, including the stored files. For 7 kinds of invalid input it only checks that both refuse. Two servers of each kind then made 200 changes to one mindmap at once, and none was lost.
-- **Binary:** 1.35 MB, 0.67 MB compressed. Built on Ubuntu 24.04 it needs glibc 2.34 or newer. Building for macOS or Linux arm64 from here failed for want of a linker and system files, so each platform needs its own CI machine or more setup.
-
-## Run it
+It needs Blood 0.0.28. From the repository:
 
 ```sh
+bun install && bun run build            # the Node server, to compare with
+cd blood
 blood check && blood test
-blood build -o /tmp/synapse-blood
-export NODE_SERVER="node ../../dist/index.js" BLOOD_SERVER=/tmp/synapse-blood   # after `bun run build` in the repository
-node compare.mjs
-node bench.mjs   # Linux only: reads /proc
+blood build -o /tmp/synapse-mcp
+cd ..
+BLOOD_SERVER=/tmp/synapse-mcp bun run test:blood
 ```
 
-`catalog.blood` holds what the Node server 1.7.0 answers to `initialize` and `tools/list`.
+`test:blood` runs Synapse's own tests of the tools, `wait_for_answer` and the watcher against it (`node-tests.ts`), and gives both servers the same calls and compares every answer and stored file (`compare.mjs`).
+
+To try it with `init`, build it to `native/<platform>-<arch>/synapse-mcp`, for example `native/darwin-arm64/synapse-mcp`, then run `node dist/cli.js init --experimental-blood`.
+
+## Files
+
+| File | What it does | In `src/` |
+|---|---|---|
+| `main.blood` | MCP over stdio, signals, and the loop that waits for them | `index.ts` |
+| `tools.blood`, `read.blood` | The tools; the ones that only read | `tools.ts`, `renderer.ts` |
+| `questions.blood` | `wait_for_answer` | `questions.ts` |
+| `watcher.blood`, `git.blood` | Recording file changes; asking git | `watcher.ts` |
+| `store.blood`, `version.blood` | Reading and saving mindmaps, locks, claims | `store.ts`, `version.ts` |
+| `model.blood`, `touch.blood` | The data model | `model/` |
+| `extras.blood` | Keeping fields that a newer version wrote | `stored` in `model/schema.ts` |
+| `catalog.blood` | Generated by `catalog.mjs`: version, instructions, tool schemas, prompt | |
+
+It has one thread. A tool call runs to its end before the next one, but a waiting `wait_for_answer` doesn't hold the others up: the loop looks at open questions every 300 ms and at watched folders every 150 to 500 ms.
+
+## Differences from the Node.js server
+
+- Arguments that don't fit a tool's schema are refused with other wording.
+- `link_nodes` doesn't store the call's `mindmapId` in the link.
+- It logs to stderr which folders it watches.
+
+## Measurements
+
+Synapse 1.7.0 on Node 22.24 and Blood 0.0.28, 4-core Linux x64 cloud machine, 2026-12-31. Medians, from `bench.mjs` (Linux only). Not measured on a Mac.
+
+| | Node.js | Blood |
+|---|---|---|
+| Start until `initialize` is answered | 123 ms | 2.6 ms |
+| `log_file_touch`, mindmap growing to 200 files | 2.6 ms | 1.3 ms |
+| Memory after start (resident) | 66 MB | 3.2 MB |
+| Memory after 201 calls (resident) | 114 MB | 3.8 MB |
+| 8 idle servers together (shared memory counted once) | 260 MB | 5 MB |
+
+Started through `npx`, the Node.js server took 661 ms, and 111 MB with npm, which stays running. The program is 1.4 MB, 0.7 MB compressed, and needs glibc 2.34 or newer on Linux.
