@@ -1,5 +1,10 @@
 <p align="center"><img src="docs/public/logo.png" alt="Synapse" width="120"></p>
-<p align="center"><a href="https://www.npmjs.com/package/synapse-mindmap"><img src="https://img.shields.io/npm/v/synapse-mindmap" alt="npm version"></a></p>
+<p align="center">
+  <a href="https://vsslog.dev/synapse/"><img src="https://img.shields.io/badge/docs-vsslog.dev-blue" alt="Documentation"></a>
+  <a href="https://github.com/vss-island/synapse/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/vss-island/synapse/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <a href="https://www.npmjs.com/package/synapse-mindmap"><img src="https://img.shields.io/npm/v/synapse-mindmap" alt="npm version"></a>
+  <a href="https://github.com/vss-island/synapse/blob/main/LICENSE"><img src="https://img.shields.io/github/license/vss-island/synapse" alt="License"></a>
+</p>
 
 # Synapse – Live Plan, Code & Mental Model Mindmap for Any Agent
 
@@ -8,7 +13,7 @@
 2. **How the agent is thinking about the code (HLD / Mental Model)** (semantic `component`, `data_flow`, `decision`, `hypothesis`, and `risk` nodes connected by directed flow links)
 3. **Which files and symbols are being touched** (line ranges, symbols, diff summaries, and cross-highlighting between plan tasks and architectural components)
 
-📖 **Docs:** https://vss96.github.io/synapse/
+📖 **Docs:** https://vsslog.dev/synapse/
 
 ## Quick Start
 
@@ -22,7 +27,7 @@ npx synapse-mindmap init
 npx synapse-mindmap viewer --open
 ```
 
-`init` detects Claude Code, Claude Desktop, Cursor, OpenCode and Codex (which also covers the ChatGPT desktop app), asks before configuring each one, and backs up any config file it edits. Restart your agent afterwards. Mindmaps are stored in `~/.synapse/data` (override with `SYNAPSE_DATA_DIR`). See the [client guide](https://vss96.github.io/synapse/guide/clients) for manual setup, and [Updating](https://vss96.github.io/synapse/guide/clients#updating) for getting new releases.
+`init` detects Claude Code, Claude Desktop, Cursor, OpenCode and Codex (which also covers the ChatGPT desktop app), asks before configuring each one, and backs up any config file it edits. Restart your agent afterwards. Mindmaps are stored in `~/.synapse/data` (override with `SYNAPSE_DATA_DIR`). See the [client guide](https://vsslog.dev/synapse/guide/clients) for manual setup, and [Updating](https://vsslog.dev/synapse/guide/clients#updating) for getting new releases.
 
 ---
 
