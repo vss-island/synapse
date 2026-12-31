@@ -117,7 +117,8 @@ fn feed(mut s: Server, input: std.bytes.Bytes, mut line: std.bytes.Bytes) -> boo
                 at += used
                 s.session.reject_oversized()
             }
-            .NeedMore => return true
+            // What came before may have left something to say.
+            .NeedMore => return send(mut s)
         }
     }
     send(mut s)

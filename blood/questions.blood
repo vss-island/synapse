@@ -126,7 +126,10 @@ pub fn begin_wait(call_id: mcp.CallId, raw: str, client: str, mut todo: Todo) ->
     let call = new_id("", 21)?
     let wait_ms = if client == "claude-code" { CLAUDE_CODE_WAIT_MS } else { WAIT_MS }
     let until = after(wait_ms + GRACE_MS)
-    let asked = update(a.mindmap_id, { mut d => try ask(mut d, a.node_id, text, call, until) })?
+    let asked = update(a.mindmap_id, { mut d => try ask(mut d, a.node_id, text, call, until) }) catch { f => {
+        abandon(a.mindmap_id, a.node_id, call)
+        fail f
+    } }
     match asked {
         .Open(id) => {
             let at = now_ms()
@@ -191,19 +194,23 @@ pub fn progress_of(mut w: Wait) -> Option<(i64, i64)> needs { std.sys.Clock } {
     .Some(((at - w.started_at + 500) / 1000, w.wait_ms / 1000))
 }
 
-/// Look whether the wait is over, and return the reply if so. A wait that fails must not leave its question open:
-/// this server is still running, so the viewer would go on offering to answer it.
+/// Take away the question of a call that failed: this server is still running, so the viewer would go on offering
+/// to answer it. Written without the lock, which may be what failed.
+fn abandon(mindmap_id: str, node_id: str, call: str) needs { std.sys.Host } {
+    let questions = read_questions(mindmap_id)
+    let mine = match questions.get_view_str(node_id) { .Some(q) => q.call == call, .None => false }
+    if !mine { return }
+    let _ = questions.shift_remove(node_id.clone())
+    let _ = try write_questions(mindmap_id, questions)
+}
+
+/// Look whether the wait is over, and return the reply if so.
 pub fn look(mut w: Wait) -> Option<Result<str, Fault>> needs { std.sys.Host } {
     match try look_once(mut w) {
         .Ok(.Some(text)) => .Some(.Ok(text.clone()))
         .Ok(.None) => .None
         .Err(f) => {
-            let questions = read_questions(w.mindmap_id)
-            let mine = match questions.get_view_str(w.node_id) { .Some(q) => q.call == w.call, .None => false }
-            if mine {
-                let _ = questions.shift_remove(w.node_id.clone())
-                let _ = try write_questions(w.mindmap_id, questions)
-            }
+            abandon(w.mindmap_id, w.node_id, w.call)
             .Some(.Err(f.clone()))
         }
     }

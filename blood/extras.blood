@@ -52,6 +52,26 @@ fn held(shape: Shape, key: str) -> Option<Held> {
     }
 }
 
+/// What kind of node, touch or change `c` is: that decides which fields it can have.
+fn tag_of(c: std.json.Cursor, shape: Shape) -> str fails { std.json.Bad } {
+    let name = match shape { .Node => "type", .Touch => "action", .Change => "kind", _ => return "" }
+    let fields = c
+    while fields.next_field()? is .Some(f) {
+        if f.key_eq(name) && f.value.kind()? is .Str { return f.value.as_str()? }
+    }
+    ""
+}
+
+/// Whether `shape` has the field, but not for this `tag`: then it's as unknown as any other.
+fn foreign(shape: Shape, tag: str, key: str) -> bool {
+    match shape {
+        .Node => key == "status" && !is_task_kind(tag)
+        .Touch => (key == "changes" && tag == "read") || (key == "previousPath" && tag != "rename")
+        .Change => key == "previousSymbol" && tag != "rename"
+        _ => false
+    }
+}
+
 fn push_key(mut out: std.bytes.Bytes, raw: [u8], first: bool) {
     if !first { out.push_byte(',') }
     out.push_byte('"')
@@ -67,11 +87,14 @@ fn tuck_into(c: std.json.Cursor, held_here: Held, mut out: std.bytes.Bytes) -> b
     match held_here {
         .One(shape) if kind is .Object => {
             let unknown = std.bytes.Bytes.new()
+            let tag = tag_of(c, shape)?
             let fields = c
             let first = true
             out.push_byte('{')
             while fields.next_field()? is .Some(f) {
-                match held(shape, f.key_str()?) {
+                let key = f.key_str()?
+                let known: Option<Held> = if foreign(shape, tag, key) { .None } else { held(shape, key) }
+                match known {
                     .Some(inner) => {
                         push_key(mut out, f.key_raw, first)
                         first = false

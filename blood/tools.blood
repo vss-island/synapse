@@ -447,7 +447,27 @@ fn list_mindmaps(a: ListArgs) -> str needs { std.sys.Host } fails { Fault } {
     if total > 0 { "No mindmaps match." } else { "No mindmaps yet." }
 }
 
+/// Whether there's a null in it anywhere.
+fn has_null(v: std.json.Value) -> bool {
+    match v {
+        .Null => true
+        .List { items } => {
+            for i in 0..items.len() { if has_null(items[i]) { return true } }
+            false
+        }
+        .Object { values, .. } => {
+            for i in 0..values.len() { if has_null(values[i]) { return true } }
+            false
+        }
+        _ => false
+    }
+}
+
+/// No tool takes null, and decoding would take it for a field left out: `unlink_nodes` with a null label would
+/// remove every link between the two nodes.
 pub fn args<T: std.Json>(raw: str, tool: str) -> T fails { Fault } {
+    let value = std.json.Value.parse(raw) catch { e => fail bad("Invalid input for $tool:\n${e.format()}") }
+    if has_null(value) { fail bad("Invalid input for $tool: leave a field out instead of giving null") }
     std.json.decode<T>(raw) catch { e => fail bad("Invalid input for $tool:\n${e.format()}") }
 }
 

@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 export const commandOf = (name) => {
   const value = process.env[name];
   if (!value) throw new Error(`Set ${name} to the server's command, e.g. "node dist/index.js"`);
-  return value.split(" ");
+  return name === "BLOOD_SERVER" ? [value] : value.split(" ");
 };
 
 export function start([program, ...args], dataDir, extraEnv = {}, stderr = process.env.SHOW_STDERR ? "inherit" : "ignore") {

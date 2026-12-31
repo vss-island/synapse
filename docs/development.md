@@ -181,7 +181,7 @@ Releases are staged by GitHub Actions ([`.github/workflows/publish.yml`](https:/
 
    To inspect it first, `npm stage download <stage-id>` saves the tarball. `npm stage reject <stage-id>` discards it.
 
-The workflow fails unless the tag is `v` plus the `package.json` version. It builds the experimental server on macOS, Linux x64 and Linux arm64, runs the typecheck and tests, then `npm stage publish --provenance`. `prepack` runs `npm run build`, so the published package is always a fresh build. Run `npm pack --dry-run` locally to check exactly which files will be published.
+The workflow fails unless the tag is `v` plus the `package.json` version. It builds the experimental server on macOS, Linux x64 and Linux arm64, runs the typecheck and tests, then `npm stage publish --provenance`. `prepack` runs `npm run build`, so the published package is always a fresh build. `npm pack --dry-run` lists the files locally, except the experimental server's programs, which only the workflow adds: download the staged tarball to see those.
 
 The workflow has no npm token. It authenticates with [npm trusted publishing](https://docs.npmjs.com/trusted-publishers), and npm records provenance linking each version to the commit and workflow run that built it. It can only stage: nothing reaches npm users without a maintainer's two-factor approval, so a leaked GitHub credential or a stray tag can't publish on its own.
 

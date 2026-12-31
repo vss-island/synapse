@@ -195,6 +195,10 @@ fn take_events(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } {
         w.index_ns = index_ns
         refresh(mut w, [])
     }
+    take_waiting(mut w)
+}
+
+fn take_waiting(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } {
     let batch: Vec<watch.Event> = []
     // Without waiting: what has arrived until now.
     let got = try w.events.next_batch(mut batch, 0)
@@ -222,13 +226,15 @@ fn take_events(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } {
 }
 
 /// See which paths in the tool and build folders count now, and start watching those folders that have some.
-fn refresh(mut w: Workspace, listed: Vec<str>) needs { std.sys.Host } {
+fn refresh(mut w: Workspace, listed: Vec<str>) needs { std.sys.Host, std.os.Libc } {
     for p in tracked_in_fallback(w.dir) { let _ = w.kept.insert(p.clone()) }
     for p in listed { let _ = w.kept.insert(p.clone()) }
     let skipped = to_skip(w.kept)
     if skipped.len() >= w.skipped.len() { return }
     match move (try open_watch(w.dir, skipped)) {
         .Ok(events) => {
+            // The new watch is there already, so nothing is missed between them; what the old one has still counts.
+            let _ = take_waiting(mut w)
             watch.Watch.close(std.mem.replace(mut w.events, move events))
             w.skipped = skipped
         }
@@ -247,7 +253,7 @@ fn taken_over(w: Workspace) -> bool needs { std.sys.Fs, std.sys.Env } {
 struct Seen { path: str, action: str }
 
 /// Record the pending batch. Returns whether to go on watching.
-fn flush(mut w: Workspace) -> bool needs { std.sys.Host } fails { Fault } {
+fn flush(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } fails { Fault } {
     let batch = std.mem.replace(mut w.pending, Map.new())
     if batch.len() == 0 { return true }
     if taken_over(w) { return false }
@@ -294,7 +300,14 @@ fn flush(mut w: Workspace) -> bool needs { std.sys.Host } fails { Fault } {
             let recorded = recorded_paths(doc)
             let seen: Vec<Seen> = []
             for p in paths {
-                let st: Option<std.sys.Stat> = (try std.sys.Fs.stat(std.path.join(w.dir, p))).ok()
+                let st: Option<std.sys.Stat> = match try std.sys.Fs.stat(std.path.join(w.dir, p)) {
+                    .Ok(found) => .Some(found)
+                    .Err(e) => match e.kind {
+                        .NotFound | .NotDir => .None
+                        // It may well be there, so don't call it deleted.
+                        _ => continue
+                    }
+                }
                 if st is .Some(s) && s.kind is .Dir { continue }
                 let exists = st.is_some()
                 if vcs && (if tracked.contains(p) { !changed.contains(p) } else { !exists }) {

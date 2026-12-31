@@ -4,7 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { commandOf, start } from "./client.mjs";
@@ -207,6 +207,13 @@ async function otherTools(command) {
   await on("get_mindmap", {});
   // A kind of node this version doesn't know.
   const later = JSON.parse(readFileSync(file, "utf8"));
+  // A field that another kind of node or touch has is unknown on this one, so it stays too.
+  const note = Object.values(doc.nodes).find((n) => n.type === "note" || n.type === "decision" || n.type === "component");
+  Object.assign(note ?? {}, { status: { odd: true }, files: [{ path: "odd.ts", action: "read", timestamp: doc.updatedAt, changes: "odd" }] });
+  writeFileSync(file, JSON.stringify(doc));
+  await on("add_node", { parentId: "root", label: "beside it", type: "note" });
+  await on("get_mindmap", {});
+  await on("unlink_nodes", { from: "root", to: two, label: null });
   later.nodes[two].type = "hologram";
   later.savedBy = "99.0.0";
   writeFileSync(file, JSON.stringify(later));
@@ -228,7 +235,9 @@ function sendAnswer(dir, mindmapId, answer) {
   const file = path.join(dir, `${mindmapId}.questions`);
   const questions = JSON.parse(readFileSync(file, "utf8"));
   for (const q of Object.values(questions)) q.answer = answer;
-  writeFileSync(file, JSON.stringify(questions));
+  // Never half written, as the viewer does it: a server may be reading it.
+  writeFileSync(`${file}.tmp`, JSON.stringify(questions));
+  renameSync(`${file}.tmp`, file);
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -345,5 +354,9 @@ assert.deepEqual(viaBlood, viaNode);
 const added = Object.values(viaNode.nodes).filter((n) => /^\d-\d+$/.test(n.label)).length;
 console.log(`shared mindmap: ${added} of ${EACH * 4} changes kept, ${failures.length} failed, handoff ${viaNode.handoff ? "kept" : "LOST"}, ${viaNode.links.length} link(s)`);
 await Promise.all([a, b, c, d].map((s) => s.close()));
-console.log(`left behind: ${readdirSync(shared).filter((f) => !f.endsWith(".json")).join(", ") || "nothing"}`);
+const leftBehind = readdirSync(shared).filter((f) => !f.endsWith(".json"));
+console.log(`left behind: ${leftBehind.join(", ") || "nothing"}`);
+assert.deepEqual(leftBehind, []);
+assert.equal(viaNode.handoff?.outcome, "kept");
+assert.deepEqual(viaNode.links.map((l) => l.label), ["calls"]);
 process.exitCode = differences || failures.length || added !== EACH * 4 ? 1 : 0;
