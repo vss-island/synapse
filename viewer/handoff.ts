@@ -11,6 +11,7 @@ import { byId, errorMessage, escXml, setHtml } from "./dom.js";
 import { EDITOR_NAMES, editorUrl } from "./editor-link.js";
 import { changePrompt, settlePrompt } from "./handoff-prompt.js";
 import { hueOf } from "./hue.js";
+import { serverClass } from "./server-mark.js";
 import { ROOT } from "./layout.js";
 import { FONT_FAMILY, measurer } from "./measure.js";
 import { miniCell } from "./mini-cell.js";
@@ -88,7 +89,7 @@ function overlapItems(doc: MindmapDocument): string[] {
   return (overlapsAmong(state.sessions, Date.now()).get(doc.id) ?? []).map(({ other, files }) => {
     const named = files.slice(0, 3).map(fileName).join(", ");
     return `
-    <li class="handoff-item hue-${hueOf(other.id)}">
+    <li class="handoff-item hue-${hueOf(other.id)} ${serverClass(other)}">
       ${miniCell("done", other.id)}
       <div class="handoff-said"><strong>“${escXml(other.title)}” changed ${files.length === 1 ? escXml(named) : `${files.length} of the same files`} too</strong><p>${files.length === 1 ? "" : `${escXml(named)}${files.length > 3 ? ` and ${files.length - 3} more` : ""}. `}Whichever you merge second may conflict.</p></div>
       <div class="handoff-actions"><a class="handoff-button" href="${escXml(sessionHash(other.id))}" data-focus="other:${escXml(other.id)}">Open that session</a></div>
@@ -198,7 +199,7 @@ export function renderHandoff(): void {
   const view = handoffOf(doc);
   const settle = [...view.settle.map((item, i) => pointHtml(item, "hot", `settle-${i}`, "Copy a prompt to check")), ...overlapItems(doc)];
   const none = view.settle.length ? "" : view.written ? "The agent listed nothing to settle." : "The agent recorded no risks.";
-  page.className = `handoff hue-${hueOf(doc.id)}`;
+  page.className = `handoff hue-${hueOf(doc.id)} ${serverClass(doc)}`;
   setHtml(
     page,
     `<div class="handoff-columns">

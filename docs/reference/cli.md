@@ -68,10 +68,13 @@ This sets up a second version of the MCP server, written in [Blood](https://gith
 
 - **Platforms:** macOS on Apple Silicon, and Linux on x64 or arm64 with glibc 2.34 or newer. On other systems `init` says so and changes nothing.
 - **What it does:** copies the server to `~/.synapse/bin/synapse-mcp`, checks that the copy runs, and has your clients start that file directly, without `npx`. `--force` replaces the entry a client already has.
+- **Telling it apart:** the viewer draws the sessions it recorded with drops in their cells, and shows Blood's symbol and name beside the logo.
 - **Updating:** the copy doesn't change when a new Synapse comes out. Run `npx -y synapse-mindmap@latest init --experimental-blood --force` to update it.
 - **Going back:** run `npx synapse-mindmap init --force`, then restart your agent. You can delete `~/.synapse/bin` afterwards.
 
-The viewer is the same with both servers.
+There is one viewer for both servers. It's still the Node.js one.
+
+![A session recorded by the Blood server: Blood's icon and name beside the Synapse logo, and drops in the cells](../screenshots/blood-session.png)
 
 ## `viewer`
 

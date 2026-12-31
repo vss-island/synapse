@@ -13,6 +13,7 @@ import { byId, errorMessage, serverJson, setHtml, shortcutBlocked } from "./dom.
 import { updateMapSearchCount } from "./find.js";
 import { VIEW_MODES, finishedBranches } from "./layout.js";
 import { hueOf } from "./hue.js";
+import { headerMark, serverClass } from "./server-mark.js";
 import { progressBeads } from "./mini-cell.js";
 import { readMindmapDocument } from "./local-file.js";
 import { attentionChange, tabTitle } from "./agent-lanes.js";
@@ -53,11 +54,20 @@ function updateSessionName(doc: MindmapDocument | null) {
   const text = doc?.title ?? "";
   name.textContent = text;
   name.title = text;
-  byId("sidebar").className = doc ? `hue-${hueOf(doc.id)}` : "";
+  byId("sidebar").className = doc ? `hue-${hueOf(doc.id)} ${serverClass(doc)}` : "";
   updateTabTitle();
   const badge = byId("local-badge");
   badge.hidden = !state.localFile || state.overview;
   badge.title = state.localFile ? `${state.localFile}, opened from disk. It isn't live and isn't in the session list.` : "";
+}
+
+/** Turns the logo's middle into a drop when what's on screen was recorded by the Blood server. */
+function updateServerMark() {
+  const { shown, title } = headerMark(state.overview ? null : state.currentDoc, state.sessions);
+  document.body.classList.toggle("blood-shown", shown);
+  const mark = byId("server-mark");
+  mark.hidden = !shown;
+  mark.title = title;
 }
 
 function updateProgress(doc: MindmapDocument | null) {
@@ -172,6 +182,7 @@ onRender(() => {
   syncGitBtn.disabled = !state.currentId;
   legend.dataset.view = state.viewMode;
   updateSessionName(doc);
+  updateServerMark();
   updateProgress(doc);
   renderTimeline();
   renderSidebar(doc);
@@ -193,6 +204,7 @@ byId("legend-kinds").innerHTML = KIND_ORDER.map(
 ).join("");
 
 onSessionsChange(updateTabTitle);
+onSessionsChange(updateServerMark);
 
 // Another session's update changes the notes on the open session's files.
 onSessionsChange(() => {

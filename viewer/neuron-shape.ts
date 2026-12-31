@@ -134,6 +134,15 @@ export function cellSvg({ seed, r, look, dendrites = [], arms = [] }: CellShape)
   return svg;
 }
 
+/** A drop about the origin, as wide as a circle of radius `r`. */
+function drop(r: number): string {
+  const at = (x: number, y: number) => `${n1(x * r)} ${n1((y + 0.4) * r)}`;
+  return `M${at(-0.11, -1.78)}A${n1(0.13 * r)} ${n1(0.13 * r)} 0 0 1 ${at(0.11, -1.78)}L${at(0.86, -0.5)}A${n1(r)} ${n1(r)} 0 1 1 ${at(-0.86, -0.5)}Z`;
+}
+
+/** A nucleus, and the drop shown instead in a session recorded by the Blood server (`by-blood` in index.html). */
+const nucleus = (r: number): string => `<circle class="n-core n-round" r="${n1(r)}"/><path class="n-core n-drop" d="${drop(r * 0.92)}"/>`;
+
 function drawCell({ seed, r, look, dendrites = [], arms = [] }: CellShape): string {
   const rnd = random(seed);
   const outer = membraneRadius(r, look);
@@ -148,11 +157,13 @@ function drawCell({ seed, r, look, dendrites = [], arms = [] }: CellShape): stri
   const tree = branches && `<g class="n-dendrites">${branches}</g>`;
   if (look === "next") return `${tree}<path class="n-outline" d="${blob(r, rnd, 0.05)}"/>`;
   const membrane = `<path class="n-membrane" d="${blob(outer, rnd, 0.04, [...arms, ...dendrites])}"/>`;
-  if (look === "hot" && r < 50) return `${tree}${membrane}<circle class="n-core" r="${n1(r * 0.34)}"/>`;
+  if (look === "hot" && r < 50) return `${tree}${membrane}${nucleus(r * 0.34)}`;
   if (look === "hot") return `${tree}${membrane}`;
+  // A small one has no name in it, so there is room for the drop.
+  if (look === "now" && r < 30) return `${tree}${membrane}<path class="n-core" d="${blob(r * 0.96, rnd, 0.04)}"/><path class="n-drop n-hollow" d="${drop(r * 0.42)}"/>`;
   if (look === "now") return `${tree}${membrane}<path class="n-core" d="${blob(r * 0.96, rnd, 0.04)}"/>`;
   if (look === "group") return `${tree}${membrane}<path class="n-body" d="${blob(r * 0.96, rnd, 0.04)}"/>`;
-  return `${tree}${membrane}<path class="n-body" d="${blob(r * 0.86, rnd, 0.05)}"/><circle class="n-core" r="${n1(r * 0.42)}"/>`;
+  return `${tree}${membrane}<path class="n-body" d="${blob(r * 0.86, rnd, 0.05)}"/>${nucleus(r * 0.42)}`;
 }
 
 /** Where an axon starts or ends: a cell's middle, and how far its membrane reaches. */

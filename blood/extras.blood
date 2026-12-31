@@ -23,7 +23,7 @@ fn held(shape: Shape, key: str) -> Option<Held> {
             "links" => .Some(.List { shape: .Link })
             "handoff" => .Some(.One { shape: .Handoff })
             "activityLog" => .Some(.List { shape: .Activity })
-            "id" | "savedBy" | "title" | "workspacePath" | "repoPath" | "createdAt" | "updatedAt" | "archivedAt" => .Some(.Plain)
+            "id" | "savedBy" | "server" | "title" | "workspacePath" | "repoPath" | "createdAt" | "updatedAt" | "archivedAt" => .Some(.Plain)
             _ => .None
         }
         .Checkout => match key { "root" | "prefix" | "nested" => .Some(.Plain), _ => .None }

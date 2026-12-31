@@ -6,6 +6,7 @@ import { requestFreshView, showMap } from "./canvas.js";
 import { loadCollapsed } from "./collapse.js";
 import { fileCountText, handoffText } from "./display.js";
 import { hueOf } from "./hue.js";
+import { isBlood, serverClass } from "./server-mark.js";
 import { miniCell, progressBeads, sessionLook } from "./mini-cell.js";
 import { byId, errorMessage, escXml, serverJson, setHtml } from "./dom.js";
 import { ROOT } from "./layout.js";
@@ -176,7 +177,7 @@ function sessionItemHtml(s: MindmapListItem, flat: boolean, overlapLine: string,
     ? `<button class="session-action" data-action="restore" data-focus="restore:${escXml(s.id)}" title="Restore this session">Restore</button>${deleteButton(s.id)}`
     : `${pinButton(s.id)}<button class="session-action" data-action="archive" data-focus="archive:${escXml(s.id)}" title="Archive this session">Archive</button>`;
   return `
-    <div class="session-item hue-${isFinished(s) ? "grey" : hueOf(s.id)} ${open ? "active" : ""} ${s.archivedAt ? "archived" : ""} ${unseen ? "unseen" : ""}" data-session-id="${escXml(s.id)}" title="${escXml(s.title)}${s.workspacePath ? `\n${escXml(s.workspacePath)}` : ""}">
+    <div class="session-item hue-${isFinished(s) ? "grey" : hueOf(s.id)} ${serverClass(s)} ${open ? "active" : ""} ${s.archivedAt ? "archived" : ""} ${unseen ? "unseen" : ""}" data-session-id="${escXml(s.id)}" title="${escXml(s.title)}${s.workspacePath ? `\n${escXml(s.workspacePath)}` : ""}${isBlood(s) ? "\nRecorded by the Blood server" : ""}">
       ${miniCell(sessionLook(s), s.id)}
       <div class="session-body">
       <div class="session-title">${live ? `<span class="session-live-dot" title="Updated in the last 2 minutes"></span>` : ""}${unseen ? `<span class="unseen-dot" title="Changed since you last looked"></span>` : ""}${marked ? PIN_MARK : ""}<a class="session-title-text" href="${escXml(sessionHash(s.id))}" data-focus="open:${escXml(s.id)}" ${open ? `aria-current="true"` : ""}>${escXml(s.title)}</a></div>

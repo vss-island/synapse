@@ -11,6 +11,7 @@ import { handoffCounts } from "../src/model/handoff.js";
 import { handoffText, toneClass } from "./display.js";
 import { byId, errorMessage, escXml, isTyping, serverJson, setHtml } from "./dom.js";
 import { HUES, hueOf } from "./hue.js";
+import { serverClass } from "./server-mark.js";
 import { miniCell } from "./mini-cell.js";
 import { lookOf } from "./neuron-layout.js";
 import { nowNext } from "./now-next.js";
@@ -184,8 +185,8 @@ function draw(target: Peek): void {
   panel.setAttribute("aria-label", `Peek at “${title}”`);
   const problem = problemOf(target, item);
   const focusWasInside = panel.contains(document.activeElement);
-  panel.classList.remove(...HUES.map((h) => `hue-${h}`));
-  panel.classList.add(`hue-${hueOf(target.id)}`);
+  panel.classList.remove(...HUES.map((h) => `hue-${h}`), "by-blood", "by-node");
+  panel.classList.add(`hue-${hueOf(target.id)}`, serverClass(known));
   setHtml(
     panel,
     `

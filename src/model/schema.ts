@@ -230,6 +230,8 @@ export const MindmapDocument = stored({
   id: MindmapId,
   /** The newest Synapse version that has saved this file. Absent on files last saved by 1.7.0 or earlier. */
   savedBy: z.string().optional(),
+  /** The MCP server whose agent changed this last: "blood" is the experimental one written in Blood. Absent for the usual one. */
+  server: z.string().optional(),
   title: Text,
   /** Workspace / repository root used for git and file tracking. */
   workspacePath: z.string().optional(),
@@ -324,6 +326,8 @@ export interface MindmapListItem {
   title: string;
   updatedAt: string;
   createdAt: string;
+  /** See `MindmapDocument.server`. */
+  server?: string;
   workspacePath?: string;
   repoPath?: string;
   archivedAt?: string;

@@ -243,7 +243,7 @@ fn create_mindmap(a: CreateArgs, mut todo: Todo) -> str needs { std.sys.Host } f
     let root = Node { kind: "root", status: .None, parent: .None, id: "root", label: match a.root_label { .Some(l) => label_of(l, "rootLabel")?, .None => title.clone() }, notes: .None, files: [], children: [], updated_at: at.clone() }
     let nodes: Map<str, Node> = Map.new()
     nodes.insert("root", move root)
-    let doc = Doc { id: new_id("mm_", 8)?, title: title.clone(), workspace_path: a.workspace_path.clone(), repo_path: .None, checkout: .None, saved_by: .None, created_at: at.clone(), updated_at: at.clone(), archived_at: .None, nodes, links: [], handoff: .None, activity_log: [] }
+    let doc = Doc { id: new_id("mm_", 8)?, title: title.clone(), workspace_path: a.workspace_path.clone(), repo_path: .None, checkout: .None, saved_by: .None, server: .None, created_at: at.clone(), updated_at: at.clone(), archived_at: .None, nodes, links: [], handoff: .None, activity_log: [] }
     if a.workspace_path is .Some(dir) && dir.len() > 0 {
         doc.repo_path = repo_root(dir)
         doc.checkout = checkout_at(dir)

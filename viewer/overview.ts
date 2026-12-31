@@ -10,6 +10,7 @@ import { handoffText } from "./display.js";
 import { byId, errorMessage, escXml, setHtml, shortcutBlocked } from "./dom.js";
 import { blockedReply } from "./handoff-prompt.js";
 import { hueOf } from "./hue.js";
+import { isBlood, serverClass } from "./server-mark.js";
 import { miniCell, progressBeads, sessionLook } from "./mini-cell.js";
 import { overlapsAmong } from "./overlap-view.js";
 import { overlapPairs, type OverlapPair } from "./overlaps.js";
@@ -92,7 +93,7 @@ interface CardParts {
 
 function cardHtml(s: MindmapListItem, { body, beside = "", cls, hue = hueOf(s.id) }: CardParts): string {
   return `
-    <div class="agent-card-wrap ${cls} hue-${hue}" data-keep="row:${escXml(s.id)}">
+    <div class="agent-card-wrap ${cls} hue-${hue} ${serverClass(s)}" data-keep="row:${escXml(s.id)}">
       <a class="agent-card ${changedSince(s, seenOf(s.id)) ? "unseen" : ""}" href="${escXml(sessionHash(s.id))}" data-session-id="${escXml(s.id)}" data-focus="card:${escXml(s.id)}" aria-label="${escXml(cardName(s))}">${body}</a>
       ${beside}
       <button class="peek-btn" type="button" data-peek="${escXml(s.id)}" data-focus="peek:${escXml(s.id)}" aria-controls="peek" aria-expanded="false" aria-label="${escXml(`Peek at “${s.title}”`)}" title="Peek without opening ( Space )">◨</button>
@@ -103,7 +104,7 @@ function cardHtml(s: MindmapListItem, { body, beside = "", cls, hue = hueOf(s.id
 function cardName(s: MindmapListItem): string {
   const now = s.blockedTasks > 0 ? `waiting on you${s.blockedTask ? `: ${s.blockedTask}` : ""}${s.blockedNote ? `. ${s.blockedNote}` : ""}` : s.activeTask ? `now: ${s.activeTask}` : s.handoff ? leftText(s) : "";
   const progress = s.totalTasks > 0 ? `${s.completedTasks} of ${s.totalTasks} steps done` : "no steps yet";
-  return [s.title, progress, now].filter(Boolean).join(", ");
+  return [s.title, progress, now, isBlood(s) ? "recorded by the Blood server" : ""].filter(Boolean).join(", ");
 }
 
 /** What a finished session left, starting with the first thing to settle. */

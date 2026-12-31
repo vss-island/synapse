@@ -15,12 +15,13 @@ const temp = (name) => realpathSync(mkdtempSync(path.join(os.tmpdir(), `synapse-
 const workspace = temp("workspace");
 execFileSync("git", ["init", "-q", workspace]);
 
-/** Random ids become n1, n2… in the order they appear; times become "T". */
+/** Random ids become n1, n2… in the order they appear; times become "T". The Blood server's mark is checked at the end. */
 function normalizer() {
   const ids = new Map();
   return (text) =>
     text
       .replace(/\b(mm|n|l|q)_[A-Za-z0-9_-]{6,10}(?![A-Za-z0-9_-])/g, (id) => ids.get(id) ?? (ids.set(id, `${id.split("_")[0]}#${ids.size + 1}`), ids.get(id)))
+      .replace(/"server": ?"blood",\s*/g, "")
       .replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, "T");
 }
 
@@ -393,6 +394,13 @@ const viaBlood = JSON.parse((await b.call("get_mindmap", { mindmapId })).text);
 assert.deepEqual(viaBlood, viaNode);
 const added = Object.values(viaNode.nodes).filter((n) => /^\d-\d+$/.test(n.label)).length;
 console.log(`shared mindmap: ${added} of ${EACH * 4} changes kept, ${failures.length} failed, handoff ${viaNode.handoff ? "kept" : "LOST"}, ${viaNode.links.length} link(s)`);
+// The viewer marks the sessions whose last change came from the Blood server.
+const serverAfter = async (server) => {
+  await server.call("add_node", { mindmapId, parentId: "root", label: "Whose" });
+  return JSON.parse(readFileSync(path.join(shared, `${mindmapId}.json`), "utf8")).server;
+};
+assert.equal(await serverAfter(b), "blood");
+assert.equal(await serverAfter(a), undefined);
 await Promise.all([a, b, c, d].map((s) => s.close()));
 const leftBehind = readdirSync(shared).filter((f) => !f.endsWith(".json"));
 console.log(`left behind: ${leftBehind.join(", ") || "nothing"}`);
