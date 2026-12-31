@@ -3,6 +3,7 @@
   <a href="https://vsslog.dev/synapse/"><img src="https://img.shields.io/badge/docs-vsslog.dev-blue" alt="Documentation"></a>
   <a href="https://github.com/vss-island/synapse/actions/workflows/ci.yml?query=branch%3Amain"><img src="https://github.com/vss-island/synapse/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
   <a href="https://www.npmjs.com/package/synapse-mindmap"><img src="https://img.shields.io/npm/v/synapse-mindmap" alt="npm version"></a>
+  <a href="https://www.typescriptlang.org"><img src="https://img.shields.io/badge/language-TypeScript-3178c6?logo=typescript&logoColor=white" alt="Language: TypeScript"></a>
   <a href="https://github.com/vss-island/synapse/blob/main/LICENSE"><img src="https://img.shields.io/github/license/vss-island/synapse" alt="License"></a>
 </p>
 
