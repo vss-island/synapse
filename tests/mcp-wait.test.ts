@@ -93,6 +93,8 @@ describe("wait_for_answer over stdio", () => {
     const waiting = call().catch(() => "closed");
     await until(() => state(id) === "open");
     const asked = question(id);
+    // The question is written just before the mindmap, which has to be saved too before its time is read.
+    while ((await store.load(id))?.nodes[STEP]?.notes !== "Which key?") await Bun.sleep(20);
     const before = (await store.load(id))?.updatedAt;
     process.kill(transport.pid ?? 0, "SIGKILL");
     expect(await waiting).toBe("closed");
