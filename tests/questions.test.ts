@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, spyOn } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -199,6 +199,7 @@ describe("questions for the user", () => {
     try {
       const call = wait(id);
       await asked(id);
+      await store.update(id, () => {}); // has the lock once the question's own save is over
       await writeFile(store.mindmapFile(id), "{ junk");
       await expect(call).rejects.toThrow("can't be read");
       expect(questionViews(id)).toEqual({});
@@ -212,10 +213,15 @@ describe("questions for the user", () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
       const call = wait(id);
-      const question = await asked(id);
-      const good = await readFile(store.mindmapFile(id));
-      expect(await send(id, question)).toBe("sent");
-      writeFileSync(store.mindmapFile(id), "{ junk");
+      await asked(id);
+      let good = "";
+      // Under the lock, so the call finds the answer and the damage together.
+      await store.update(id, () => {
+        good = readFileSync(store.mindmapFile(id), "utf-8");
+        const step = readQuestions(id)[STEP];
+        writeFileSync(store.questionsFile(id), JSON.stringify({ step: { ...step, answer: "staging" } }));
+        writeFileSync(store.mindmapFile(id), "{ junk");
+      });
       await expect(call).rejects.toThrow("can't be read");
       expect(questionViews(id).step?.state).toBe("missed");
       await writeFile(store.mindmapFile(id), good);
@@ -232,6 +238,7 @@ describe("questions for the user", () => {
     try {
       const call = wait(id);
       await asked(id);
+      await store.update(id, () => {}); // has the lock once the question's own save is over
       writeFileSync(lock, String(process.pid));
       writeFileSync(store.mindmapFile(id), "{ junk");
       const failed = call.catch((err: Error) => err.message);

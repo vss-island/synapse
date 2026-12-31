@@ -9,7 +9,7 @@ pub const MORE: str = "$$more"
 
 /// The kinds of object in a data file.
 @derive(Copy, Eq)
-pub enum Shape { Doc, Checkout, Node, Touch, Change, Link, Handoff, Point, ToRead, Activity, Question }
+pub enum Shape { Doc, Checkout, Node, Touch, Change, Link, Handoff, ToSettle, Point, ToRead, Activity, Question }
 
 /// What a known field holds: other stored objects, or anything else.
 @derive(Copy, Eq)
@@ -40,11 +40,13 @@ fn held(shape: Shape, key: str) -> Option<Held> {
         .Change => match key { "kind" | "previousSymbol" | "symbol" | "detail" => .Some(.Plain), _ => .None }
         .Link => match key { "id" | "from" | "to" | "label" | "style" | "notes" => .Some(.Plain), _ => .None }
         .Handoff => match key {
-            "toSettle" | "choices" => .Some(.List { shape: .Point })
+            "toSettle" => .Some(.List { shape: .ToSettle })
+            "choices" => .Some(.List { shape: .Point })
             "readFirst" => .Some(.List { shape: .ToRead })
             "writtenAt" | "outcome" | "startedSince" => .Some(.Plain)
             _ => .None
         }
+        .ToSettle => match key { "text" | "detail" | "nodeId" => .Some(.Plain), _ => .None }
         .Point => match key { "text" | "insteadOf" | "detail" | "nodeId" => .Some(.Plain), _ => .None }
         .ToRead => match key { "path" | "why" => .Some(.Plain), _ => .None }
         .Activity => match key { "timestamp" | "message" | "nodeId" | "file" | "status" | "removedIds" => .Some(.Plain), _ => .None }

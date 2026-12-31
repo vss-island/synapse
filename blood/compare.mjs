@@ -200,7 +200,7 @@ async function otherTools(command) {
   doc.nodes[two].nodeNew = "ü \\ \"";
   for (const touch of doc.nodes[two].files) touch.touchNew = [true, null];
   doc.handoff.handoffNew = 1;
-  doc.handoff.toSettle[0].pointNew = 1e21;
+  Object.assign(doc.handoff.toSettle[0], { pointNew: 1e21, insteadOf: { odd: 1 } });
   doc.activityLog[0].entryNew = {};
   writeFileSync(file, JSON.stringify(doc));
   await on("log_file_touch", { nodeId: two, path: "kept.ts", action: "modify", summary: "more" });
