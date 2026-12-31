@@ -129,7 +129,6 @@ bun test              # tests
 bun run build         # tsc → dist/ (MCP server, CLI, viewer server) + bundled viewer app
 bun run dev           # MCP server from source, restarting on changes
 bun run viewer        # build, then serve the viewer against ./data
-bun run docs:dev      # docs site
 ```
 
 ## License

@@ -1,0 +1,141 @@
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  viewBox="0 0 860 400" width="860" height="400"
+  role="img"
+  aria-labelledby="sys-arch-title sys-arch-desc"
+>
+  <title id="sys-arch-title">Synapse System Architecture</title>
+  <desc id="sys-arch-desc">
+    The coding agent talks to the Synapse MCP server over stdio. The MCP server watches your git workspace
+    and writes mindmaps, locks, claims, and question files into SYNAPSE_DATA_DIR. The local viewer server
+    watches SYNAPSE_DATA_DIR, pushes updates over SSE to the browser UI, and writes back git sync,
+    archive, and answer actions.
+  </desc>
+  <style>
+    .sa-data-halo { fill: rgba(217, 119, 6, 0.06); }
+    .sa-card { stroke-width: 1.5; }
+    .sa-card-neutral { fill: #ffffff; stroke: #cbd5e1; }
+    .sa-card-blue { fill: #eff6ff; stroke: #60a5fa; }
+    .sa-card-amber { fill: #fffbeb; stroke: #f59e0b; }
+    .sa-card-green { fill: #ecfdf5; stroke: #34d399; }
+    .sa-card-purple { fill: #f5f3ff; stroke: #a78bfa; }
+    .sa-chip { fill: #ffffff; stroke: #e2e8f0; stroke-width: 1; }
+    .sa-chip-accent { fill: #f5f3ff; stroke: #c4b5fd; }
+    .sa-title { font-family: system-ui, sans-serif; font-size: 14px; font-weight: 650; fill: #0f172a; }
+    .sa-title-blue { fill: #1d4ed8; }
+    .sa-title-amber { fill: #b45309; font-size: 13.5px; font-weight: 650; }
+    .sa-title-green { fill: #047857; }
+    .sa-title-purple { fill: #6d28d9; }
+    .sa-sub { font-family: system-ui, sans-serif; font-size: 11.5px; fill: #475569; }
+    .sa-mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 11.5px; fill: #334155; }
+    .sa-chip-text { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; fill: #334155; }
+    .sa-chip-text-accent { fill: #6d28d9; font-weight: 600; }
+    .sa-edge-label { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10.5px; fill: #475569; }
+    .sa-line { stroke-width: 1.6; fill: none; }
+    .sa-line-dashed { stroke-dasharray: 5 4; }
+    .sa-line-slate { stroke: #64748b; }
+    .sa-line-blue { stroke: #2563eb; }
+    .sa-line-green { stroke: #059669; }
+    .sa-line-purple { stroke: #7c3aed; }
+    .sa-ah-slate { fill: #64748b; }
+    .sa-ah-blue { fill: #2563eb; }
+    .sa-ah-green { fill: #059669; }
+    .sa-ah-purple { fill: #7c3aed; }
+  </style>
+  <rect width="860" height="400" rx="10" fill="#f6f6f7" />
+  <defs>
+    <marker id="sys-arch-arrow-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="sa-ah-slate" />
+    </marker>
+    <marker id="sys-arch-arrow-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="sa-ah-blue" />
+    </marker>
+    <marker id="sys-arch-arrow-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="sa-ah-green" />
+    </marker>
+    <marker id="sys-arch-arrow-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="sa-ah-purple" />
+    </marker>
+  </defs>
+
+  <!-- Subtle halo around shared data directory -->
+  <rect x="272" y="140" width="332" height="122" rx="14" class="sa-data-halo" />
+
+  <!-- Row 1: Coding Agent -->
+  <rect x="20" y="26" width="180" height="86" rx="10" class="sa-card sa-card-neutral" />
+  <text x="110" y="54" text-anchor="middle" class="sa-title">Coding Agent</text>
+  <text x="110" y="75" text-anchor="middle" class="sa-sub">Claude Code, Cursor,</text>
+  <text x="110" y="92" text-anchor="middle" class="sa-sub">Codex, OpenCode, …</text>
+
+  <!-- Row 1: Synapse MCP Server -->
+  <rect x="280" y="26" width="316" height="86" rx="10" class="sa-card sa-card-blue" />
+  <text x="438" y="54" text-anchor="middle" class="sa-title sa-title-blue">Synapse MCP Server</text>
+  <text x="438" y="74" text-anchor="middle" class="sa-mono">synapse-mindmap mcp</text>
+  <text x="438" y="93" text-anchor="middle" class="sa-sub">tool handlers · watcher · question waiter</text>
+
+  <!-- Row 2: SYNAPSE_DATA_DIR (shared-state spine) -->
+  <rect x="280" y="148" width="316" height="106" rx="10" class="sa-card sa-card-amber" />
+  <text x="438" y="174" text-anchor="middle" class="sa-mono sa-title-amber">SYNAPSE_DATA_DIR</text>
+  <text x="438" y="192" text-anchor="middle" class="sa-sub">~/.synapse/data — only shared state (no database)</text>
+
+  <!-- File chips inside SYNAPSE_DATA_DIR -->
+  <rect x="294" y="207" width="72" height="30" rx="6" class="sa-chip" />
+  <text x="330" y="226" text-anchor="middle" class="sa-chip-text">&lt;id&gt;.json</text>
+
+  <rect x="373" y="207" width="70" height="30" rx="6" class="sa-chip" />
+  <text x="408" y="226" text-anchor="middle" class="sa-chip-text">.json.lock</text>
+
+  <rect x="450" y="207" width="76" height="30" rx="6" class="sa-chip sa-chip-accent" />
+  <text x="488" y="226" text-anchor="middle" class="sa-chip-text sa-chip-text-accent">.questions</text>
+
+  <rect x="533" y="207" width="50" height="30" rx="6" class="sa-chip" />
+  <text x="558" y="226" text-anchor="middle" class="sa-chip-text">.claim</text>
+
+  <!-- Row 3: Browser UI -->
+  <rect x="20" y="288" width="180" height="86" rx="10" class="sa-card sa-card-purple" />
+  <text x="110" y="316" text-anchor="middle" class="sa-title sa-title-purple">Browser UI</text>
+  <text x="110" y="337" text-anchor="middle" class="sa-sub">Live SVG map, overview,</text>
+  <text x="110" y="354" text-anchor="middle" class="sa-sub">inspector &amp; Send box</text>
+
+  <!-- Row 3: Viewer Server -->
+  <rect x="280" y="288" width="316" height="86" rx="10" class="sa-card sa-card-green" />
+  <text x="438" y="316" text-anchor="middle" class="sa-title sa-title-green">Viewer Server</text>
+  <text x="438" y="336" text-anchor="middle" class="sa-mono">synapse-mindmap viewer</text>
+  <text x="438" y="355" text-anchor="middle" class="sa-sub">HTTP + SSE on 127.0.0.1:4040</text>
+
+  <!-- Right column: Your Workspace -->
+  <rect x="684" y="26" width="156" height="348" rx="10" class="sa-card sa-card-neutral" />
+  <text x="762" y="160" text-anchor="middle" class="sa-title">Your</text>
+  <text x="762" y="179" text-anchor="middle" class="sa-title">Workspace</text>
+  <text x="762" y="205" text-anchor="middle" class="sa-sub">Git repository</text>
+  <text x="762" y="222" text-anchor="middle" class="sa-sub">&amp; worktrees</text>
+  <rect x="704" y="246" width="116" height="24" rx="5" class="sa-chip" />
+  <text x="762" y="262" text-anchor="middle" class="sa-chip-text">.gitignore / HEAD</text>
+
+  <!-- Connectors (zero crossings, strictly horizontal / vertical) -->
+  <line x1="204" y1="69" x2="276" y2="69" class="sa-line sa-line-blue" marker-start="url(#sys-arch-arrow-blue)" marker-end="url(#sys-arch-arrow-blue)" />
+  <text x="240" y="56" text-anchor="middle" class="sa-edge-label">stdio (MCP)</text>
+
+  <line x1="406" y1="114" x2="406" y2="146" class="sa-line sa-line-blue" marker-start="url(#sys-arch-arrow-blue)" marker-end="url(#sys-arch-arrow-blue)" />
+  <text x="418" y="134" text-anchor="start" class="sa-edge-label">atomic writes &amp; Q&amp;A poll</text>
+
+  <line x1="364" y1="256" x2="364" y2="285" class="sa-line sa-line-green" marker-end="url(#sys-arch-arrow-green)" />
+  <text x="352" y="275" text-anchor="end" class="sa-edge-label">fs.watch</text>
+
+  <line x1="468" y1="285" x2="468" y2="256" class="sa-line sa-line-purple" marker-end="url(#sys-arch-arrow-purple)" />
+  <text x="480" y="275" text-anchor="start" class="sa-edge-label">sync · archive · answer</text>
+
+  <line x1="598" y1="69" x2="680" y2="69" class="sa-line sa-line-slate" marker-start="url(#sys-arch-arrow-slate)" marker-end="url(#sys-arch-arrow-slate)" />
+  <text x="639" y="56" text-anchor="middle" class="sa-edge-label">fs.watch</text>
+  <text x="639" y="86" text-anchor="middle" class="sa-edge-label">+ git</text>
+
+  <line x1="598" y1="331" x2="680" y2="331" class="sa-line sa-line-slate sa-line-dashed" marker-start="url(#sys-arch-arrow-slate)" marker-end="url(#sys-arch-arrow-slate)" />
+  <text x="639" y="318" text-anchor="middle" class="sa-edge-label">Sync Git</text>
+  <text x="639" y="348" text-anchor="middle" class="sa-edge-label">+ checkout</text>
+
+  <line x1="276" y1="316" x2="204" y2="316" class="sa-line sa-line-green" marker-end="url(#sys-arch-arrow-green)" />
+  <text x="240" y="306" text-anchor="middle" class="sa-edge-label">SSE /events</text>
+
+  <line x1="204" y1="348" x2="276" y2="348" class="sa-line sa-line-purple" marker-end="url(#sys-arch-arrow-purple)" />
+  <text x="240" y="365" text-anchor="middle" class="sa-edge-label">HTTP /api/*</text>
+</svg>

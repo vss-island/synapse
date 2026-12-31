@@ -41,9 +41,6 @@
     "dev": "bun --watch src/index.ts",
     "viewer": "bun run build && SYNAPSE_DATA_DIR=./data node dist/cli.js viewer",
     "test": "tsc -p tests && npm run build:web && bun test",
-    "docs:dev": "vitepress dev docs",
-    "docs:build": "vitepress build docs",
-    "docs:preview": "vitepress preview docs",
     "typecheck": "tsc --noEmit -p . && tsc -p viewer && tsc -p tests"
   },
   "engines": {
@@ -59,7 +56,6 @@
     "@types/node": "^22.0.0",
     "esbuild": "^0.28.2",
     "happy-dom": "^21.0.4",
-    "typescript": "^5.7.0",
-    "vitepress": "^1.6.4"
+    "typescript": "^5.7.0"
   }
 }
