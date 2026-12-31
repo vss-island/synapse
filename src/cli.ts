@@ -23,7 +23,7 @@ Environment:
   SYNAPSE_DATA_DIR   where mindmaps are stored (default ~/.synapse/data)
   SYNAPSE_PORT       viewer port (like --port, used as-is)
 
-Docs: https://vss96.github.io/synapse/`;
+Docs: https://vss-island.github.io/synapse/`;
 
 function fail(message: string): never {
   console.error(`synapse-mindmap: ${message}\nRun "synapse-mindmap --help" for usage.`);

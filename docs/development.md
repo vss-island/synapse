@@ -4,7 +4,7 @@ Synapse is developed with [Bun](https://bun.sh). The published package is plain 
 
 ```sh
 curl -fsSL https://bun.sh/install | bash   # if you don't have Bun
-git clone https://github.com/vss96/synapse.git
+git clone https://github.com/vss-island/synapse.git
 cd synapse
 bun install
 ```
@@ -152,7 +152,7 @@ kozuki build     # writes the site to dist/docs
 
 The package is published to npm as `synapse-mindmap`. It ships `dist/`, `viewer/index.html`, `viewer/fonts/`, `docs/public/logo.png`, and `docs/public/favicon.png`, plus `README.md`, `LICENSE`, and `package.json`.
 
-Releases are staged by GitHub Actions ([`.github/workflows/publish.yml`](https://github.com/vss96/synapse/blob/main/.github/workflows/publish.yml)) when a `v*` tag is pushed, and go live once a maintainer approves them:
+Releases are staged by GitHub Actions ([`.github/workflows/publish.yml`](https://github.com/vss-island/synapse/blob/main/.github/workflows/publish.yml)) when a `v*` tag is pushed, and go live once a maintainer approves them:
 
 1. Bump `version` in `package.json` in a pull request and merge it. The MCP server reports this version to clients.
 2. Tag the merged commit on `main` and push the tag:
@@ -181,5 +181,5 @@ The workflow has no npm token. It authenticates with [npm trusted publishing](ht
 Trusted publishing is configured per package, so the package has to exist on npm first:
 
 1. Publish the first version by hand: `npm login`, then `npm publish --access public`.
-2. On npmjs.com, open the package's **Settings → Trusted publishing**, choose **GitHub Actions**, and enter owner `vss96`, repository `synapse`, workflow `publish.yml`. Leave **Allow npm publish** and **Allow npm dist-tag** unchecked, so the workflow can only stage.
+2. On npmjs.com, open the package's **Settings → Trusted publishing**, choose **GitHub Actions**, and enter owner `vss-island`, repository `synapse`, workflow `publish.yml`. If the repository moves to another owner, set this up again and update `repository` in `package.json` before the next release. npm drops a new setup that has not published within 2 days. Leave **Allow npm publish** and **Allow npm dist-tag** unchecked, so the workflow can only stage.
 3. Optionally, under **Publishing access**, require two-factor authentication and disallow tokens, so releases only come from the workflow plus your approval.
