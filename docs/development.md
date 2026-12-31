@@ -139,7 +139,7 @@ Set `SYNAPSE_DATA_DIR` to a temporary directory, on both the MCP server and the 
 
 ## Docs
 
-The site lives in `docs/` and is built with [Kozuki](https://github.com/vss-island/kozuki):
+The site lives in `docs/` and is built with [Kozuki](https://github.com/vss-island/kozuki). [Install it](https://github.com/vss-island/kozuki#install), then run:
 
 ```sh
 kozuki check     # fails on dead links
