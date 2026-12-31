@@ -46,7 +46,7 @@ Always keep the user's Synapse mindmap updated as you work on coding tasks:
 6. **End of task**: once every step is completed, call `write_handoff` (`mindmapId`, `outcome`, `toSettle`: `[{ text, detail?, nodeId? }]`, `choices`: `[{ text, insteadOf?, detail?, nodeId? }]`, `readFirst`: `[{ path, why? }]`). In `toSettle`, list what the user must decide, do or check before merging: failing, skipped or unrun tests, unfinished work, and problems you found and left. In `choices`, list what you decided without asking that they might have decided differently. Be candid: an empty list reads as nothing left to do.
 ```
 
-The same snippet is kept in the repository as [`AGENT_INSTRUCTIONS.md`](https://github.com/vss96/synapse/blob/main/AGENT_INSTRUCTIONS.md). If you also want the agent to draw its mental model, add a line like this:
+The same snippet is kept in the repository as [`AGENT_INSTRUCTIONS.md`](https://github.com/vss-island/synapse/blob/main/AGENT_INSTRUCTIONS.md). If you also want the agent to draw its mental model, add a line like this:
 
 ```markdown
 7. **Mental model**: When you explore unfamiliar code, call `map_architecture` with `component`, `data_flow`, `decision`, `hypothesis`, and `risk` nodes and labeled `links` between them.
@@ -54,7 +54,7 @@ The same snippet is kept in the repository as [`AGENT_INSTRUCTIONS.md`](https://
 
 ### As a skill
 
-For agents that support skills, the repository includes a ready-made one at [`.agent/skills/synapse-tracker/SKILL.md`](https://github.com/vss96/synapse/blob/main/.agent/skills/synapse-tracker/SKILL.md). Copy it into your agent's skills directory, for example `.claude/skills/synapse-tracker/SKILL.md` for Claude Code. It explains when to use each node type and gives example `changes` entries.
+For agents that support skills, the repository includes a ready-made one at [`.agent/skills/synapse-tracker/SKILL.md`](https://github.com/vss-island/synapse/blob/main/.agent/skills/synapse-tracker/SKILL.md). Copy it into your agent's skills directory, for example `.claude/skills/synapse-tracker/SKILL.md` for Claude Code. It explains when to use each node type and gives example `changes` entries.
 
 ## Tips for useful mindmaps
 
