@@ -23,3 +23,25 @@ jobs:
       - run: bun run test
       - run: bun run build
       - uses: vss-island/kozuki@fba86bf0d90be55d9ed48b93569f618bb0645380 # fails on dead links
+
+  # The experimental server in blood/: built and compared with the Node one wherever it's offered.
+  blood:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - uses: ./.github/actions/blood-server
+        id: blood
+      - run: blood check && blood test
+        working-directory: blood
+      - run: node blood/catalog.mjs --check
+      - run: bun run test:blood
+        env:
+          BLOOD_SERVER: ${{ github.workspace }}/native/${{ steps.blood.outputs.platform }}/synapse-mcp

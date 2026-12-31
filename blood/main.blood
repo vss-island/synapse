@@ -1,0 +1,198 @@
+/// The server: MCP over stdin and stdout, on one thread that waits for whichever comes first of a message, a
+/// signal, and the next look at the waits and the watched workspaces.
+namespace synapse_server
+
+const STDIN: u64 = 0
+const SIGNAL: u64 = 1
+
+@derive(std.Json)
+@std.Json(rename_all: "camelCase")
+struct ToolEntry { name: str, description: str, input_schema: std.json.Value }
+
+fn catalog() -> mcp.Catalog fails { mcp.Error, std.json.Bad } {
+    let tools: Vec<mcp.Tool> = []
+    for t in move std.json.decode<Vec<ToolEntry>>(TOOLS)? {
+        tools.push(mcp.Tool.new(t.name.clone(), t.description.clone(), mcp.Schema.from_value(t.input_schema)?))
+    }
+    let prompt = std.json.decode<mcp.Prompt>(PROMPT)?
+    mcp.Catalog.new(mcp.Catalog.Spec { tools, prompts: .Static { items: [prompt] } })?
+}
+
+/// `track-coding-plan`, as src/index.ts words it.
+fn prompt_text(arguments: Vec<(str, str)>) -> str {
+    let task = ""
+    let workspace = ""
+    for (name, value) in arguments {
+        if name == "task" { task = value.clone() }
+        if name == "workspacePath" { workspace = value.clone() }
+    }
+    if task.len() == 0 { task = "the current task" }
+    let place = if workspace.len() > 0 { "\nWorkspace path: ${printable(workspace)}" } else { "" }
+    "$INSTRUCTIONS\n\nPlease apply this workflow to: $task$place"
+}
+
+linear struct Server {
+    session: mcp.Session
+    framer: mcp.LineFramer
+    client: str
+    waits: Vec<Wait>
+    workspaces: Workspaces
+}
+
+fn answer(mut s: Server, id: mcp.CallId, result: Result<str, Fault>) {
+    let shown = match result { .Ok(text) => mcp.Tool.Result.text(text.clone()), .Err(f) => mcp.Tool.Result.error(f.message.clone()) }
+    let _ = s.session.reply_tool(id, move shown)
+}
+
+fn handle(mut s: Server, event: mcp.Event) needs { std.sys.Host } {
+    match event {
+        .Initialized { client, .. } => { s.client = client.name.clone() }
+        .CallTool(call) => {
+            let todo = Todo {}
+            if call.name == "wait_for_answer" {
+                match try begin_wait(call.id, call.arguments_raw, s.client, mut todo) {
+                    .Ok(.Ok(wait)) => s.waits.push(wait.clone())
+                    .Ok(.Err(text)) => answer(mut s, call.id, .Ok(text.clone()))
+                    .Err(f) => answer(mut s, call.id, .Err(f.clone()))
+                }
+            } else {
+                let result = try run_tool(call.name, call.arguments_raw, mut todo)
+                answer(mut s, call.id, result)
+            }
+            if todo.stop is .Some(id) { s.workspaces.stop(id) }
+            if todo.collect is .Some(c) { s.workspaces.collect(c.id, c.dir) }
+        }
+        .Cancelled { call, .. } => {
+            if call is .Some(id) { for i in 0..s.waits.len() { if s.waits[i].call_id == id { s.waits[i].cancelled = true } } }
+        }
+        .GetPrompt(request) => {
+            let message = mcp.Prompt.Message { role: .User, content: .Text { text: prompt_text(request.arguments) } }
+            let _ = s.session.reply_prompt(request.id, mcp.Prompt.Result { description: .Some("Live coding plan & file tracking workflow using Synapse"), messages: [message] })
+        }
+        _ => ()
+    }
+}
+
+/// See which waits are over.
+fn look_at_waits(mut s: Server) needs { std.sys.Host } {
+    let i = s.waits.len()
+    while i > 0 {
+        i -= 1
+        let over = look(mut s.waits[i])
+        if over is .Some(result) {
+            answer(mut s, s.waits[i].call_id, result)
+            let _ = s.waits.try_remove(i)
+        } else if progress_of(mut s.waits[i]) is .Some((gone, total)) {
+            let _ = s.session.notify_progress(s.waits[i].call_id, mcp.Progress { progress: gone.to_f64(), total: .Some(total.to_f64()), message: .Some("Waiting for the user's answer") })
+        }
+    }
+}
+
+/// Send what the session has to say. False once nobody reads it any more.
+fn send(mut s: Server) -> bool needs { std.sys.Stdio } {
+    while s.session.has_outbound() {
+        for message in s.session.take_outbound() {
+            let line = std.bytes.Bytes.with_capacity(message.bytes.len() + 1)
+            line.push_bytes(message.bytes.view_of())
+            line.push_byte('\n')
+            let sent = try std.sys.Stdio.write_out_no_sigpipe(line.view_of())
+            if sent.is_err() { return false }
+        }
+    }
+    true
+}
+
+/// Handle the whole lines in `input`. False once nobody reads the answers any more.
+fn feed(mut s: Server, input: std.bytes.Bytes, mut line: std.bytes.Bytes) -> bool needs { std.sys.Host } {
+    let at: u64 = 0
+    while at < input.len() {
+        match s.framer.feed(input.view_range(at, input.len()), mut line) {
+            .Line(used) => {
+                at += used
+                let event = s.session.feed(line.view_of())
+                if event is .Some(e) { handle(mut s, e) }
+                if !send(mut s) { return false }
+            }
+            .TooLong(used) => {
+                at += used
+                s.session.reject_oversized()
+            }
+            // What came before may have left something to say.
+            .NeedMore => return send(mut s)
+        }
+    }
+    send(mut s)
+}
+
+/// How long to sleep if nothing comes in; `.None` for as long as it takes.
+fn pause_ns(s: Server) -> Option<u64> {
+    let look: Option<i64> = s.workspaces.next_look()
+    let ms: i64 = look ?? POLL_MS
+    if s.waits.len() > 0 { ms = std.num.min(ms, POLL_MS) } else if look.is_none() { return .None }
+    .Some(ms.to_u64() * 1_000_000)
+}
+
+/// Runs until the client goes away or a signal asks it to stop.
+fn serve(mut s: Server) needs { std.sys.Host, std.os.Libc } fails { std.sys.IoError } {
+    let signals = std.sys.Signals.open([.Int, .Term, .Hup])?
+    defer { let _ = try std.sys.Signals.close(move signals) }
+    let poller = std.sys.Poll.open()?
+    defer { let _ = try std.sys.Poll.close(mut poller) }
+    if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut poller, fd, std.sys.Token { raw: SIGNAL }, std.sys.Interest.of(.Readable))? }
+    // A file can't be waited for, and doesn't need to be: reading it never blocks.
+    let polled = (try std.sys.Poll.register(mut poller, 0, std.sys.Token { raw: STDIN }, std.sys.Interest.of(.Readable))).is_ok()
+    let input = std.bytes.Bytes.new()
+    let line = std.bytes.Bytes.new()
+    let ready: Vec<std.sys.PollEvent> = []
+    let looked_at = now_ms()
+    loop {
+        ready.clear()
+        let wait: Option<u64> = if polled { pause_ns(s) } else { .Some(0) }
+        let _ = std.sys.Poll.wait(mut poller, mut ready, wait)?
+        let readable = !polled
+        for e in ready { if e.token.raw == STDIN { readable = true } }
+        if (std.sys.Signals.try_recv(signals) ?? .None).is_some() { break }
+        if readable {
+            input.clear()
+            let n = std.sys.Stdio.read_in_max(mut input, 65_536)?
+            if n == 0 { break }
+            if !feed(mut s, input, mut line) { break }
+        }
+        let at = now_ms()
+        if at < looked_at || at - looked_at >= BUSY_LOOK_MS {
+            looked_at = at
+            look_at_waits(mut s)
+            s.workspaces.pump()
+            if !send(mut s) { break }
+        }
+    }
+}
+
+/// `--version` prints the version of Synapse this belongs to. Any other argument is ignored, as `mcp` has to be.
+pub fn main() -> u8 needs { std.sys.Host, std.os.Libc } {
+    let args = std.os.args()
+    if args.len() > 0 && args[0] == "--version" {
+        let _ = try std.sys.Stdio.write_out(std.bytes.of_str("$VERSION\n"))
+        return 0
+    }
+    try {
+        let config = mcp.Session.Config.new("synapse", VERSION.clone())
+        config.instructions = .Some(INSTRUCTIONS.clone())
+        let session = mcp.Session.new(move config, catalog()?)?
+        let framer = mcp.LineFramer.new(session.max_message_bytes())?
+        let s = Server { session: move session, framer: move framer, client: "", waits: [], workspaces: Workspaces.new() }
+        std.sys.Stdio.eprintln("[synapse] MCP server ready on stdio (experimental, in Blood)")
+        let served = try serve(mut s)
+        // Tell the viewer that nobody is waiting any more, and record the changes seen so far.
+        for i in 0..s.waits.len() { s.waits[i].cancelled = true }
+        look_at_waits(mut s)
+        s.workspaces.pump(true)
+        let Server { workspaces, .. } = move s
+        Workspaces.close(move workspaces)
+        if served is .Err(e) { std.sys.Stdio.eprintln("[synapse] Fatal: ${e.path}: ${e.kind.message()}"); return 1 }
+        0
+    } catch {
+        mcp.Error { message, .. } => { std.sys.Stdio.eprintln("[synapse] Fatal: $message"); 1 }
+        std.json.Bad { .. } => { std.sys.Stdio.eprintln("[synapse] Fatal: the tool list is damaged"); 1 }
+    }
+}

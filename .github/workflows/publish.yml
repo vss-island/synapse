@@ -9,7 +9,26 @@ permissions:
   id-token: write # npm trusted publishing (OIDC) and provenance
 
 jobs:
+  # The experimental server in blood/, for every platform it's offered on: it can't be cross-compiled.
+  blood:
+    strategy:
+      matrix:
+        os: [macos-15, ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/blood-server
+        id: blood
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.blood.outputs.platform }}
+          path: native/${{ steps.blood.outputs.platform }}
+          if-no-files-found: error
+
   publish:
+    needs: blood
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -30,6 +49,13 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run test
+      - uses: actions/download-artifact@v4
+        with:
+          path: native
+      - name: Check that every platform's Blood server is there
+        run: |
+          ls -lR native
+          for platform in darwin-arm64 linux-arm64 linux-x64; do test -s "native/$platform/synapse-mcp"; done
       # Stages the release; it goes live once a maintainer approves it on npmjs.com with 2FA.
       # prepack builds dist/ first, so this stages a fresh build.
       - run: npm stage publish --provenance --access public

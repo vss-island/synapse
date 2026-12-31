@@ -15,6 +15,7 @@ bun install
 |---|---|
 | `bun run typecheck` | Type-checks `src/`, `viewer/`, and `tests/` without emitting output |
 | `bun run test` | Type-checks the tests, bundles the viewer app (the viewer tests need it), and runs the test suite (`bun:test`, in `tests/`) |
+| `BLOOD_SERVER=<file> bun run test:blood` | Checks the [experimental server](#the-experimental-server) against the Node.js one. Build both first |
 | `bun run build` | Removes `dist/`, compiles `src/` to `dist/` with `tsc`, type-checks the browser code (`tsc -p viewer`), and bundles `viewer/app.ts` to `dist/web/app.js` with esbuild. It doesn't need Bun, so `npm run build` works too |
 | `bun run build:web` | Only bundles `viewer/app.ts` to `dist/web/app.js` |
 | `bun run dev` | Runs the MCP server from source with `--watch` |
@@ -27,6 +28,7 @@ src/
   index.ts         MCP server entry: server instructions, track-coding-plan prompt
   cli.ts           CLI: init / viewer / mcp
   installer.ts     Client detection and setup for `init`
+  blood-server.ts  Putting the experimental server in place for `init --experimental-blood`
   viewer.ts        Viewer HTTP + SSE server
   tools.ts         MCP tool handlers and their JSON input schemas
   store.ts         JSON store in SYNAPSE_DATA_DIR
@@ -108,6 +110,7 @@ viewer/
   local-file.ts    Checking a mindmap file opened from disk (pure, unit-tested)
   time.ts          Relative time and day-heading formatting (pure, unit-tested)
   tsconfig.json    DOM type-check, starting from app.ts
+blood/             The experimental MCP server, written in Blood
 tests/             bun:test suites, including viewer-dom, which runs the built page in a simulated DOM
 docs/              This site (Kozuki); docs/diagrams holds the diagrams as SVG, and docs/public holds the logo, favicon, hero SVG, demo video, and poster
 ```
@@ -119,6 +122,12 @@ A few conventions:
 - **TypeScript is strict.** [TypeScript](typescript.md) covers the compiler settings, the patterns to follow and the rules: no `any`, parse untrusted data, and a comment on every cast.
 - **The data files are the contract.** The MCP server and the viewer only communicate through the JSON files in the data directory. New fields must be optional so that existing mindmaps still load. Declare stored objects with `stored` in `schema.ts`, so that a save keeps fields only a newer version knows.
 - **Installer tests are sandboxed.** `tests/installer.test.ts` runs the CLI in a child process with a temporary `HOME` and `PATH`, so it never touches your real client configs.
+
+## The experimental server
+
+`blood/` holds a second MCP server, written in [Blood](https://github.com/anomalyco/blood), which `init --experimental-blood` sets up. It shares the data files with the Node.js server, so a change to a tool, the watcher or the data model in `src/` needs the same change there. Its [README](https://github.com/vss96/synapse/blob/main/blood/README.md) says how to build it and how it's put together.
+
+`blood/catalog.blood` is generated from the Node.js server: the version, the instructions, and the tools with their schemas. Run `npm run build && node blood/catalog.mjs` after changing any of them, including `version` in `package.json`. CI fails when it's out of date.
 
 ## Testing against a real client
 
@@ -150,11 +159,11 @@ kozuki build     # writes the site to dist/docs
 
 ## Releasing
 
-The package is published to npm as `synapse-mindmap`. It ships `dist/`, `viewer/index.html`, `viewer/fonts/`, `docs/public/logo.png`, and `docs/public/favicon.png`, plus `README.md`, `LICENSE`, and `package.json`.
+The package is published to npm as `synapse-mindmap`. It ships `dist/`, `native/` (the experimental server for each platform, which the workflow builds), `viewer/index.html`, `viewer/fonts/`, `docs/public/logo.png`, and `docs/public/favicon.png`, plus `README.md`, `LICENSE`, and `package.json`.
 
 Releases are staged by GitHub Actions ([`.github/workflows/publish.yml`](https://github.com/vss-island/synapse/blob/main/.github/workflows/publish.yml)) when a `v*` tag is pushed, and go live once a maintainer approves them:
 
-1. Bump `version` in `package.json` in a pull request and merge it. The MCP server reports this version to clients.
+1. Bump `version` in `package.json`, run `npm run build && node blood/catalog.mjs`, and merge both changes in a pull request. The MCP server reports this version to clients.
 2. Tag the merged commit on `main` and push the tag:
 
    ```sh
@@ -172,7 +181,7 @@ Releases are staged by GitHub Actions ([`.github/workflows/publish.yml`](https:/
 
    To inspect it first, `npm stage download <stage-id>` saves the tarball. `npm stage reject <stage-id>` discards it.
 
-The workflow fails unless the tag is `v` plus the `package.json` version. It runs the typecheck and tests, then `npm stage publish --provenance`. `prepack` runs `npm run build`, so the published package is always a fresh build. Run `npm pack --dry-run` locally to check exactly which files will be published.
+The workflow fails unless the tag is `v` plus the `package.json` version. It builds the experimental server on macOS, Linux x64 and Linux arm64, runs the typecheck and tests, then `npm stage publish --provenance`. `prepack` runs `npm run build`, so the published package is always a fresh build. `npm pack --dry-run` lists the files locally, except the experimental server's programs, which only the workflow adds: download the staged tarball to see those.
 
 The workflow has no npm token. It authenticates with [npm trusted publishing](https://docs.npmjs.com/trusted-publishers), and npm records provenance linking each version to the commit and workflow run that built it. It can only stage: nothing reaches npm users without a maintainer's two-factor approval, so a leaked GitHub credential or a stray tag can't publish on its own.
 

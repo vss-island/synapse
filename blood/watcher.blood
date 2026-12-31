@@ -1,0 +1,366 @@
+/// Recording the file changes in a workspace that the agent doesn't log itself: src/watcher.ts, whose comments
+/// say why each rule is there. The server has one thread, so a watcher is looked at now and then (`pump`)
+/// rather than calling back.
+namespace synapse_server
+
+/// How long after a checkout, rebase, reset, merge or pull its file events may still arrive.
+const VCS_SETTLE_MS: i64 = 30_000
+/// A batch is recorded once its events pause for this long, or this long after its first event.
+const DEBOUNCE_MS: i64 = 600
+const MAX_WAIT_MS: i64 = 3_000
+/// More touches than this from one batch are recorded as one activity entry, not attached.
+const MAX_BATCH_TOUCHES: u64 = 100
+/// How often to look for events: seldom while nothing changes, more often while a batch is coming in.
+const IDLE_LOOK_MS: i64 = 500
+const BUSY_LOOK_MS: i64 = 150
+
+/// A watched workspace directory.
+pub linear struct Workspace {
+    /// The mindmap its changes are recorded into.
+    priv mindmap_id: str
+    priv dir: str
+    /// `dir` with symlinks resolved: macOS reports changes under this name.
+    priv real: str
+    priv events: watch.Watch
+    /// The tool and build folders that aren't watched at all, because nothing in them counts.
+    priv skipped: Vec<str>
+    /// Paths in the other tool and build folders that count: what git tracks and what the mindmap lists.
+    priv kept: Set<str>
+    /// Git's index, and when it last changed: another commit or `git add` can change what's tracked.
+    priv index: Option<str>
+    priv index_ns: i64
+    /// Path to whether it appeared or disappeared in this batch, rather than only changing.
+    priv pending: Map<str, bool>
+    priv batch_start: i64 = 0
+    priv flush_at: Option<i64> = .None
+    priv deadline: i64 = 0
+}
+
+pub linear struct Workspaces { priv list: Vec<Workspace> }
+
+pub fn Workspaces.new() -> Workspaces { Workspaces { list: Vec.new_linear<Workspace>() } }
+
+/// When to look at the watchers next, in ms from now; `.None` with nothing to watch.
+pub fn Workspaces.next_look(s: Workspaces) -> Option<i64> {
+    if s.list.len() == 0 { return .None }
+    for i in 0..s.list.len() { if s.list[i].flush_at.is_some() { return .Some(BUSY_LOOK_MS) } }
+    .Some(IDLE_LOOK_MS)
+}
+
+fn close(move w: Workspace) needs { std.sys.Fs } {
+    let Workspace { events, .. } = move w
+    watch.Watch.close(move events)
+}
+
+pub fn Workspaces.close(move s: Workspaces) needs { std.sys.Fs } {
+    let Workspaces { list } = move s
+    list.drain_with({ move w => close(move w) })
+}
+
+fn drop_at(mut s: Workspaces, i: u64) needs { std.sys.Fs, std.sys.Stdio } {
+    match move s.list.try_remove(i) {
+        .Some(w) => {
+            std.sys.Stdio.eprintln("[synapse] stopped watching ${printable(w.dir)}")
+            close(move w)
+        }
+        .None => ()
+    }
+}
+
+fn say_watching(dir: str, id: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("[synapse] watching ${printable(dir)} for $id") }
+
+/// Stop recording file changes into a mindmap.
+pub fn Workspaces.stop(mut s: Workspaces, id: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let i = s.list.len()
+    while i > 0 {
+        i -= 1
+        if s.list[i].mindmap_id == id { drop_at(mut s, i) }
+    }
+}
+
+/// Every path that a node in the mindmap has a file touch for.
+fn recorded_paths(doc: Doc) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for n in doc.nodes.values_view() { for f in n.files { let _ = out.insert(f.path.clone()) } }
+    out
+}
+
+/// The mindmap, or `.None` if it can't be read: to a watcher that's the same as one that's gone.
+fn readable(id: str) -> Option<Doc> needs { std.sys.Fs, std.sys.Env } { (try load(id)).ok() }
+
+/// The tool and build folders with nothing in them that counts.
+fn to_skip(kept: Set<str>) -> Vec<str> {
+    let used: Set<str> = Set.new()
+    for path in kept.items_view() { for part in path.split("/") { let _ = used.insert(part.clone()) } }
+    fallback_segments().filter({ s => !used.contains(s) })
+}
+
+fn modified_ns(file: Option<str>) -> i64 needs { std.sys.Fs } {
+    let .Some(f) = file else { return 0 }
+    match try std.sys.Fs.stat(f) { .Ok(st) => st.modified.ns, .Err(_) => 0 }
+}
+
+fn open_watch(dir: str, skipped: Vec<str>) -> watch.Watch needs { std.sys.Fs } fails { Fault } {
+    let config = watch.Config.new()
+    config.coalesce_ms = 0
+    config.ignore = skipped.clone()
+    config.ignore.push(".git/objects")
+    let w = watch.Watch.open(move config) catch { e => fail io_fault(e) }
+    if w.attach(dir).is_none() {
+        watch.Watch.close(move w)
+        fail Fault { message: "can't watch ${printable(dir)}" }
+    }
+    w
+}
+
+/// Record file changes in `path` into mindmap `id` from now on. A directory has one watcher, and a mindmap gets
+/// one directory's changes. Another server's watcher gives way at its next change, since the claim says so.
+pub fn Workspaces.collect(mut s: Workspaces, id: str, path: str) needs { std.sys.Host } {
+    if path.len() == 0 { return }
+    let dir = full_path(path)
+    if !(std.sys.Fs.exists(dir) ?? false) { return }
+    claim(dir, id)
+    let i = s.list.len()
+    while i > 0 {
+        i -= 1
+        if s.list[i].mindmap_id == id && s.list[i].dir != dir { drop_at(mut s, i) }
+    }
+    for k in 0..s.list.len() {
+        if s.list[k].dir == dir {
+            if s.list[k].mindmap_id != id {
+                s.list[k].mindmap_id = id.clone()
+                say_watching(dir, id)
+            }
+            return
+        }
+    }
+    let kept: Set<str> = Set.new()
+    for p in tracked_in_fallback(dir) { let _ = kept.insert(p.clone()) }
+    if readable(id) is .Some(doc) { for p in recorded_paths(doc).items_view() { let _ = kept.insert(p.clone()) } }
+    let skipped = to_skip(kept)
+    match move (try open_watch(dir, skipped)) {
+        .Ok(events) => {
+            let at = git(dir, ["rev-parse", "--git-path", "index"]).trim()
+            let index: Option<str> = if at.len() == 0 { .None } else if std.path.is_abs(at) { .Some(at) } else { .Some(std.path.join(dir, at)) }
+            s.list.push_linear(Workspace { mindmap_id: id.clone(), dir: dir.clone(), real: std.sys.Fs.resolve(dir) ?? dir.clone(), events: move events, skipped, kept, index_ns: modified_ns(index), index, pending: Map.new() })
+            say_watching(dir, id)
+        }
+        // It may fail on mounts that can't be watched. The tools work without it.
+        .Err(f) => std.sys.Stdio.eprintln("[synapse] watcher: ${f.message}")
+    }
+}
+
+/// Take in the events there are, and record the batches that are due, or all of them if `finish`.
+pub fn Workspaces.pump(mut s: Workspaces, finish: bool = false) needs { std.sys.Host, std.os.Libc } {
+    let i = s.list.len()
+    while i > 0 {
+        i -= 1
+        let keep = take_events(mut s.list[i])
+        let at = now_ms()
+        let due = match s.list[i].flush_at { .Some(t) => finish || at >= t, .None => false }
+        if keep && due {
+            // Git locks the index while a checkout, merge or reset rewrites the tree.
+            let locked = match s.list[i].index { .Some(file) => std.sys.Fs.exists("$file.lock") ?? false, .None => false }
+            // A long checkout moves HEAD last, so a batch recorded now would look like edits. Wait for git, but
+            // not for a lock a crashed git left behind.
+            if locked && !finish && at - s.list[i].batch_start < VCS_SETTLE_MS { s.list[i].flush_at = .Some(at + DEBOUNCE_MS) } else {
+                s.list[i].flush_at = .None
+                keep = match try flush(mut s.list[i]) {
+                    .Ok(k) => k
+                    .Err(f) => {
+                        std.sys.Stdio.eprintln("[synapse] watcher: ${f.message}")
+                        true
+                    }
+                }
+            }
+        }
+        if !keep { drop_at(mut s, i) }
+    }
+}
+
+/// `path` as reported, relative to the workspace.
+fn relative_to(w: Workspace, path: str) -> Option<str> {
+    for root in [w.dir.clone(), w.real.clone()] {
+        let n = root.len()
+        if path.len() > n + 1 && path.is_char_boundary(n) && path.byte(n) == '/' && std.text.eq_ignore_ascii_case(path[0..n], root) { return .Some(path[n + 1..path.len()].clone()) }
+    }
+    .None
+}
+
+/// Whether the watcher is still of use.
+fn take_events(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } {
+    // In a linked worktree the index is outside the watched directory, so look at it rather than wait for an event.
+    let index_ns = modified_ns(w.index)
+    if index_ns != w.index_ns {
+        w.index_ns = index_ns
+        refresh(mut w, [])
+    }
+    take_waiting(mut w)
+}
+
+fn take_waiting(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } {
+    let batch: Vec<watch.Event> = []
+    // Without waiting: what has arrived until now.
+    let got = try w.events.next_batch(mut batch, 0)
+    if got is .Err(e) {
+        std.sys.Stdio.eprintln("[synapse] watcher: ${e.kind.message()}")
+        return false
+    }
+    let lost: Vec<watch.Overflow> = []
+    if w.events.take_overflow(mut lost) > 0 {
+        if !(std.sys.Fs.exists(w.dir) ?? false) { return false }
+        let _ = w.events.rescan()
+    }
+    if batch.len() == 0 { return true }
+    let at = now_ms()
+    for e in batch {
+        let .Some(path) = relative_to(w, e.path) else { continue }
+        if trimmed(path).len() == 0 || should_ignore(path, w.kept.contains(path)) { continue }
+        if w.pending.len() == 0 { w.batch_start = at }
+        let renamed = !(e.kind is .Update) || (w.pending.get_cloned_str(path) ?? false)
+        w.pending.insert(path, renamed)
+        if w.flush_at.is_none() { w.deadline = at + MAX_WAIT_MS }
+        if at < w.deadline { w.flush_at = .Some(std.num.min(at + DEBOUNCE_MS, w.deadline)) }
+    }
+    true
+}
+
+/// See which paths in the tool and build folders count now, and start watching those folders that have some.
+fn refresh(mut w: Workspace, listed: Vec<str>) needs { std.sys.Host, std.os.Libc } {
+    for p in tracked_in_fallback(w.dir) { let _ = w.kept.insert(p.clone()) }
+    for p in listed { let _ = w.kept.insert(p.clone()) }
+    let skipped = to_skip(w.kept)
+    if skipped.len() >= w.skipped.len() { return }
+    match move (try open_watch(w.dir, skipped)) {
+        .Ok(events) => {
+            // The new watch is there already, so nothing is missed between them; what the old one has still counts.
+            let _ = take_waiting(mut w)
+            watch.Watch.close(std.mem.replace(mut w.events, move events))
+            w.skipped = skipped
+        }
+        .Err(_) => ()
+    }
+}
+
+/// Whether a mindmap in another server claimed the directory since, and is still collecting.
+fn taken_over(w: Workspace) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let .Some(id) = claimant(w.dir) else { return false }
+    if id == w.mindmap_id { return false }
+    match readable(id) { .Some(doc) => collects_changes(doc), .None => false }
+}
+
+/// A change to one file, by what the disk says rather than by the event.
+struct Seen { path: str, action: str }
+
+/// Record the pending batch. Returns whether to go on watching.
+fn flush(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } fails { Fault } {
+    let batch = std.mem.replace(mut w.pending, Map.new())
+    // `refresh` may start the next batch meanwhile.
+    let batch_start = w.batch_start
+    if batch.len() == 0 { return true }
+    if taken_over(w) { return false }
+    let .Some(mindmap) = readable(w.mindmap_id) else { return false }
+    if !collects_changes(mindmap) { return false }
+
+    // Ask git everything first: the mindmap's lock is only held for the quick change itself.
+    let ignored = git_ignored(w.dir, batch.keys())
+    let worktrees = nested_worktrees(w.dir)
+    let unignored: Vec<str> = []
+    for p in batch.keys_view() {
+        let nested = false
+        for t in worktrees { if p == t || p.starts_with("$t/") { nested = true } }
+        if !nested && !ignored.contains(p) { unignored.push(p.clone()) }
+    }
+    let tracked = git_listed(w.dir, ["ls-files"], unignored)
+    // `git rm` has already taken a file out of the index, so a deleted path the mindmap lists counts as tracked.
+    let listed = recorded_paths(mindmap)
+    refresh(mut w, listed.items_view().to_vec())
+    let paths: Vec<str> = []
+    for p in unignored {
+        let known = tracked.contains(p) || (listed.contains(p) && !(std.sys.Fs.exists(std.path.join(w.dir, p)) ?? false))
+        if !should_ignore(p, known) { paths.push(p.clone()) }
+    }
+    if paths.len() == 0 { return true }
+    for p in git(w.dir, ["rev-parse", "--git-path", "rebase-merge", "--git-path", "rebase-apply"]).split("\n") {
+        let at = if std.path.is_abs(p) { p.clone() } else { std.path.join(w.dir, p) }
+        if p.len() > 0 && (std.sys.Fs.exists(at) ?? false) {
+            return note(w.mindmap_id, "Git rebase in progress: ${paths.len()} file change(s) not attributed to a task")?
+        }
+    }
+
+    // A checkout, reset, merge or pull rewrites the tree to match the new HEAD; that isn't the agent's work.
+    // HEAD's reflog says what last moved it and when. Files that now match HEAD came from git.
+    let moved = git(w.dir, ["reflog", "-1", "--date=unix", "--format=%gd%x00%gs", "HEAD"]).trim().split("\u{0}")
+    let operation: str = if moved.len() > 1 { moved[1].clone() } else { "" }
+    let vcs = operation.len() > 0 && !operation.starts_with("commit") && moved_at(moved[0]) * 1000 >= batch_start - VCS_SETTLE_MS
+    let changed: Set<str> = if vcs { git_listed(w.dir, ["diff", "--relative", "--name-only", "HEAD"], paths) } else { Set.new() }
+
+    let done = try update(w.mindmap_id, { mut doc =>
+        try {
+            if !collects_changes(doc) { return .Ok(false) }
+            let churn: u64 = 0
+            let recorded = recorded_paths(doc)
+            let seen: Vec<Seen> = []
+            for p in paths {
+                let st: Option<std.sys.Stat> = match try std.sys.Fs.stat(std.path.join(w.dir, p)) {
+                    .Ok(found) => .Some(found)
+                    .Err(e) => match e.kind {
+                        .NotFound | .NotDir => .None
+                        // It may well be there, so don't call it deleted.
+                        _ => continue
+                    }
+                }
+                if st is .Some(s) && s.kind is .Dir { continue }
+                let exists = st.is_some()
+                if vcs && (if tracked.contains(p) { !changed.contains(p) } else { !exists }) {
+                    churn += 1
+                    continue
+                }
+                let known = tracked.contains(p) || recorded.contains(p)
+                if exists { seen.push(Seen { path: p.clone(), action: if known || !(batch.get_cloned_str(p) ?? false) { "modify" } else { "create" } }) } else if known { seen.push(Seen { path: p.clone(), action: "delete" }) }
+            }
+            if churn > 0 { record(mut doc, "Git $operation: $churn file change(s) not attributed to a task", .None) }
+            if seen.len() > MAX_BATCH_TOUCHES { record(mut doc, "Bulk workspace change: ${seen.len()} files changed (not attached individually)", .None) } else if seen.len() > 0 {
+                let i = touch_target(mut doc, .None)?
+                let at = now()
+                doc.nodes.with_value_mut(i) { n =>
+                    for c in seen {
+                        upsert_touch(mut n, FileTouch { action: c.action.clone(), previous_path: .None, changes: .Some([]), path: c.path.clone(), lines: .None, symbols: .None, summary: .Some("Auto-detected file ${c.action}"), timestamp: at.clone(), source: .Some("watcher") })
+                    }
+                }
+                let target = doc.nodes.values_view()[i].id.clone()
+                for c in seen { record(mut doc, "File ${c.action}: ${printable(c.path)}", .Some(target.clone()), .None, .Some(c.path.clone())) }
+            }
+            true
+        }
+    })
+    // One that's gone or damaged by now has stopped collecting; anything else is worth another try.
+    match done { .Ok(kept) => kept, .Err(f) => if readable(w.mindmap_id).is_none() { false } else { fail f.clone() } }
+}
+
+fn note(id: str, message: str) -> bool needs { std.sys.Host } fails { Fault } {
+    update(id, { mut doc =>
+        if !collects_changes(doc) { return .Ok(false) }
+        record(mut doc, message.clone(), .None)
+        .Ok(true)
+    })?
+}
+
+/// The seconds in `HEAD@{1767170000}`: when HEAD moved.
+fn moved_at(selector: str) -> i64 {
+    let from = selector.find("@{") ?? selector.len()
+    if from + 3 > selector.len() || !selector.ends_with("}") { return 0 }
+    std.num.parse_i64(selector[from + 2..selector.len() - 1]) ?? 0
+}
+
+test "the reflog says when HEAD moved" {
+    assert moved_at("HEAD@{1767170000}") == 1767170000
+    assert moved_at("") == 0 && moved_at("HEAD@{now}") == 0
+}
+
+test "a tool folder is watched only if something in it counts" {
+    let kept: Set<str> = Set.new()
+    assert to_skip(kept).contains("dist")
+    let _ = kept.insert("packages/a/dist/keep.js")
+    assert !to_skip(kept).contains("dist") && to_skip(kept).contains("node_modules")
+}

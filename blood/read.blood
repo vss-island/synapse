@@ -1,0 +1,240 @@
+/// Reading a mindmap: src/renderer.ts, and get_plan_summary in src/tools.ts.
+namespace synapse_server
+
+pub fn document_json(doc: Doc) -> str {
+    let text = untuck(std.json.encode(doc))
+    std.json.format_pretty(text) ?? text
+}
+
+pub fn render(a: RenderArgs) -> str needs { std.sys.Fs, std.sys.Env } fails { Fault } {
+    let format: view str = a.format
+    known(format == "mermaid" || format == "mermaid-flowchart" || format == "text" || format == "json", a.format, "format")?
+    let doc = load(a.mindmap_id)?
+    match format {
+        "mermaid" => to_mermaid(doc)
+        "mermaid-flowchart" => to_flowchart(doc)
+        "text" => to_text(doc)
+        _ => document_json(doc)
+    }
+}
+
+fn status_of(n: Node) -> str { n.status.clone() ?? "" }
+
+fn type_icon(kind: str) -> str {
+    match kind { "component" => "📦 ", "data_flow" => "⇄ ", "hypothesis" => "💡 ", "decision" => "⚖️ ", "risk" => "⚠️ ", _ => "" }
+}
+
+/// Text as a quoted Mermaid string on one line. What Mermaid would read as syntax goes in as `#code;` entities.
+fn mermaid_string(text: str) -> str {
+    let out = "\""
+    let space = false
+    for c in text.chars() {
+        if is_space(c) {
+            if !space { out.push(" ") }
+            space = true
+            continue
+        }
+        space = false
+        let u: u32 = c
+        if u == '#' || u == '"' || u == '%' || u == '<' || u == '>' || u == '\\' || u == '`' { out.push("#$u;") } else { out.push_char(c) }
+    }
+    out.push("\"")
+    out
+}
+
+fn node_label(n: Node) -> str {
+    let glyph = match status_of(n) { "planned" => "○ ", "in_progress" => "◐ ", "completed" => "✔ ", "blocked" => "✖ ", _ => "" }
+    mermaid_string("$glyph${type_icon(n.kind)}${n.label}")
+}
+
+fn lines_of(f: FileTouch) -> str { match f.lines { .Some(l) => if l.len() > 0 { ":$l" } else { "" }, .None => "" } }
+
+fn dashed(s: Option<str>) -> str { match s { .Some(t) => if t.len() > 0 { " — $t" } else { "" }, .None => "" } }
+
+fn renamed_from(f: FileTouch) -> str { if f.action == "rename" { "${printable(f.previous_path.clone() ?? "")} → " } else { "" } }
+
+fn file_label(f: FileTouch) -> str { mermaid_string("${std.text.ascii_upper_str(f.action)} ${printable(f.path)}${lines_of(f)}") }
+
+/// One node of the tree, in the order it is drawn.
+struct Placed { at: u64, depth: u64, parent: Option<u64> }
+
+/// Each node before its children. `parent` is an index into the result.
+fn in_order(doc: Doc) -> Vec<Placed> {
+    let out: Vec<Placed> = []
+    let stack: Vec<Placed> = []
+    if doc.nodes.index_of_str_opt("root") is .Some(root) { stack.push(Placed { at: root, depth: 0, parent: .None }) }
+    while stack.try_pop() is .Some(p) {
+        let children: view Vec<str> = doc.nodes.values_view()[p.at].children
+        let here = out.len()
+        let i = children.len()
+        while i > 0 {
+            i -= 1
+            if doc.nodes.index_of_str_opt(children[i]) is .Some(at) { stack.push(Placed { at, depth: p.depth + 1, parent: .Some(here) }) }
+        }
+        out.push(p)
+    }
+    out
+}
+
+fn to_mermaid(doc: Doc) -> str {
+    let lines: Vec<str> = ["mindmap"]
+    for p in in_order(doc) {
+        let n: view Node = doc.nodes.values_view()[p.at]
+        lines.push("${"  ".repeat(p.depth + 1)}${n.id}(${node_label(n)})")
+        for i in 0..n.files.len() { lines.push("${"  ".repeat(p.depth + 2)}${n.id}_f$i(${file_label(n.files[i])})") }
+    }
+    std.text.join(lines, "\n")
+}
+
+/// Nodes are numbered in tree order, because an id can contain `--`, which Mermaid reads as the start of an edge.
+fn to_flowchart(doc: Doc) -> str {
+    let lines: Vec<str> = ["flowchart LR"]
+    let edges: Vec<str> = []
+    let ids: Map<str, u64> = Map.new()
+    let order = in_order(doc)
+    for k in 0..order.len() {
+        let n: view Node = doc.nodes.values_view()[order[k].at]
+        ids.insert(n.id.clone(), k)
+        lines.push("  n$k[${node_label(n)}]")
+        if order[k].parent is .Some(p) { edges.push("  n$p --- n$k") }
+        for i in 0..n.files.len() {
+            lines.push("  n${k}_f$i(${file_label(n.files[i])})")
+            edges.push("  n$k --- n${k}_f$i")
+        }
+    }
+    for l in doc.links {
+        if ids.get_cloned_str(l.source) is .Some(from) && ids.get_cloned_str(l.to) is .Some(to) {
+            let arrow = match l.style { "dashed" => "-.->", "animated" => "==>", _ => "-->" }
+            edges.push("  n$from $arrow|${mermaid_string(l.label)}| n$to")
+        }
+    }
+    lines.append_move(move edges)
+    std.text.join(lines, "\n")
+}
+
+fn change_name(c: CodeChange) -> str { if c.kind == "rename" { "${c.previous_symbol.clone() ?? ""} → ${c.symbol}" } else { c.symbol.clone() } }
+
+fn change_glyph(kind: str) -> str {
+    match kind { "add" => "+", "modify" => "~", "fix" => "✱", "refactor" => "⟲", "rename" => "↦", "remove" => "−", _ => "✓" }
+}
+
+fn to_text(doc: Doc) -> str {
+    let lines: Vec<str> = ["# ${doc.title} (${doc.id})"]
+    if doc.workspace_path is .Some(p) && p.len() > 0 { lines.push("Workspace: ${printable(p)}") }
+    lines.push("")
+    for p in in_order(doc) {
+        let n: view Node = doc.nodes.values_view()[p.at]
+        let indent = "  ".repeat(p.depth)
+        let badge = match status_of(n) { "planned" => "[ ] ", "in_progress" => "[~] ", "completed" => "[x] ", "blocked" => "[!] ", _ => "" }
+        let id = if p.depth == 0 { "root" } else { n.id.clone() }
+        lines.push("$indent${if p.depth == 0 { "● " } else { "├─ " }}$badge${type_icon(n.kind)}${n.label} [$id]")
+        if n.notes is .Some(notes) && notes.len() > 0 { lines.push("$indent   💬 $notes") }
+        for f in n.files {
+            let symbols: Vec<str> = f.symbols.clone() ?? []
+            let named = if symbols.len() > 0 { " (${std.text.join(symbols, ", ")})" } else { "" }
+            lines.push("$indent   📄 [${std.text.ascii_upper_str(f.action)}] ${renamed_from(f)}${printable(f.path)}${lines_of(f)}$named${dashed(f.summary)}")
+            if f.action == "read" { continue }
+            for c in f.changes ?? [] { lines.push("$indent      ${change_glyph(c.kind)} ${c.kind} ${change_name(c)}${dashed(c.detail)}") }
+        }
+    }
+    if doc.links.len() > 0 {
+        lines.push("")
+        lines.push("## Directed Flow & Concept Links")
+        for l in doc.links { lines.push("  ${label_at(doc, l.source)} (${l.source}) ──[${l.label}]──▶ ${label_at(doc, l.to)} (${l.to})") }
+    }
+    std.text.join(lines, "\n")
+}
+
+/// A file across every node that touched it.
+struct Gathered { touch: FileTouch, changes: Vec<CodeChange>, via: Vec<str>, nodes: Vec<str> }
+
+/// Per path, folding touches in time order: `aggregateFiles` in src/model/file-stats.ts.
+fn gather(doc: Doc) -> Map<str, Gathered> {
+    let files: Map<str, Gathered> = Map.new()
+    for n in doc.nodes.values_view() {
+        for f in n.files {
+            let made: Vec<CodeChange> = if f.action == "read" { [] } else { f.changes.clone() ?? [] }
+            let at = files.index_of_str_opt(f.path)
+            if at is .Some(i) {
+                files.with_value_mut(i) { g =>
+                    if !g.nodes.contains(n.id) {
+                        g.nodes.push(n.id.clone())
+                        g.via.push(n.label.clone())
+                    }
+                    g.touch = if f.timestamp >= g.touch.timestamp { combine(g.touch, f) } else { combine(f, g.touch) }
+                    merge_seen(mut g.changes, made)
+                }
+            } else {
+                let g = Gathered { touch: f.clone(), changes: [], via: [n.label.clone()], nodes: [n.id.clone()] }
+                merge_seen(mut g.changes, made)
+                files.insert(f.path.clone(), g)
+            }
+        }
+    }
+    files
+}
+
+fn merge_seen(mut seen: Vec<CodeChange>, made: Vec<CodeChange>) {
+    for c in made {
+        match seen.find_index({ x => x.kind == c.kind && x.symbol == c.symbol }) {
+            .Some(i) => {
+                let detail = if c.detail.is_some() { c.detail.clone() } else { seen[i].detail.clone() }
+                seen[i] = CodeChange { detail, ..c.clone() }
+            }
+            .None => seen.push(c.clone())
+        }
+    }
+}
+
+fn count_status(doc: Doc, status: str) -> u64 {
+    let n: u64 = 0
+    for x in doc.nodes.values_view() { if status_of(x) == status { n += 1 } }
+    n
+}
+
+pub fn plan_summary(doc: Doc) -> str {
+    let planned = count_status(doc, "planned")
+    let active = count_status(doc, "in_progress")
+    let done = count_status(doc, "completed")
+    let blocked = count_status(doc, "blocked")
+    let total = planned + active + done + blocked
+    let percent = if total > 0 { (200 * done + total) / (2 * total) } else { 0 }
+    let concepts: u64 = 0
+    for n in doc.nodes.values_view() { if type_icon(n.kind).len() > 0 { concepts += 1 } }
+    let files = gather(doc)
+    let kinds: Vec<str> = []
+    for g in files.values_view() { for c in g.changes { kinds.push(c.kind.clone()) } }
+    let counted = tally(kinds)
+    let lines: Vec<str> = [
+        "# Plan & Code Summary: ${doc.title} (${doc.id})",
+        "Progress: $done/$total tasks completed ($percent%)",
+        "Status Breakdown: $active in progress · $planned planned · $done completed · $blocked blocked",
+        "Mental Model / HLD: $concepts concept node(s) · ${doc.links.len()} directed flow link(s)",
+        "Code Changes: ${if counted.len() > 0 { counted } else { "none logged" }}",
+        "",
+    ]
+    for (title, mark, status, many) in [("Currently In Progress", "~", "in_progress", active), ("Blocked", "!", "blocked", blocked)] {
+        if many == 0 { continue }
+        lines.push("## $title")
+        for n in doc.nodes.values_view() { if status_of(n) == status { lines.push("- [$mark] **${n.label}** (`${n.id}`)${dashed(n.notes)}") } }
+        lines.push("")
+    }
+    if doc.handoff is .Some(h) {
+        lines.push("## Handoff")
+        lines.push(h.outcome.clone())
+        for p in h.to_settle { lines.push("- To settle: ${p.text}${dashed(p.detail)}") }
+        for p in h.choices {
+            let instead: str = match p.instead_of { .Some(o) => ", instead of $o", .None => "" }
+            lines.push("- Chosen without asking: ${p.text}$instead${dashed(p.detail)}")
+        }
+        lines.push("")
+    }
+    lines.push("## Touched Files (${files.len()})")
+    if files.len() == 0 { lines.push("_No files logged yet._") }
+    for i in 0..files.len() {
+        let g: view Gathered = files.values_view()[i]
+        lines.push("- `[${std.text.ascii_upper_str(g.touch.action)}]` **${renamed_from(g.touch)}${printable(files.keys_view()[i])}${lines_of(g.touch)}**${dashed(g.touch.summary)} _(via: ${std.text.join(g.via, ", ")})_")
+        for c in g.changes { lines.push("  - ${c.kind}: `${change_name(c)}`${dashed(c.detail)}") }
+    }
+    std.text.join(lines, "\n")
+}

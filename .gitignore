@@ -1,4 +1,5 @@
 node_modules/
 dist/
+/native/
 data/
 .DS_Store

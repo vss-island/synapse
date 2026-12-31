@@ -30,6 +30,8 @@ npx synapse-mindmap viewer --open
 
 `init` detects Claude Code, Claude Desktop, Cursor, OpenCode and Codex (which also covers the ChatGPT desktop app), asks before configuring each one, and backs up any config file it edits. Restart your agent afterwards. Mindmaps are stored in `~/.synapse/data` (override with `SYNAPSE_DATA_DIR`). See the [client guide](https://vsslog.dev/synapse/guide/clients) for manual setup, and [Updating](https://vsslog.dev/synapse/guide/clients#updating) for getting new releases.
 
+**Experimental:** `npx synapse-mindmap init --experimental-blood --force` sets up a smaller, faster MCP server written in Blood, on macOS (Apple Silicon) and Linux. `npx synapse-mindmap init --force` goes back. See the [CLI reference](https://vsslog.dev/synapse/reference/cli#experimental-server).
+
 ---
 
 ## Screenshots

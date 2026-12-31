@@ -1,0 +1,55 @@
+/// Which Synapse version saved a file: src/version.ts and `savedBy` in src/store.ts.
+namespace synapse_server
+
+fn numbers(version: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let n: u64 = 0
+    let digits = true
+    for i in 0..version.len() {
+        let c = version.byte(i)
+        if c == '.' || c == '+' || c == '-' {
+            out.push(n)
+            n = 0
+            digits = true
+        } else if digits && c >= '0' && c <= '9' && n < 1_000_000_000 {
+            n = n * 10 + (c - '0').to_u64()
+        } else { digits = false }
+    }
+    out.push(n)
+    while out.len() < 3 { out.push(0) }
+    out
+}
+
+/// Whether `version` is a later release than `than`. Pre-release tags are ignored.
+pub fn is_newer(version: str, than: str) -> bool {
+    let a = numbers(version)
+    let b = numbers(than)
+    for i in 0..3 { if a[i] != b[i] { return a[i] > b[i] } }
+    false
+}
+
+/// `x.y.z`, with a pre-release or build tag or not. Anything else in `savedBy` isn't a version.
+pub fn is_version(s: str) -> bool {
+    if s.len() > 40 { return false }
+    let part: u64 = 0
+    let digits: u64 = 0
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if part < 3 {
+            if c >= '0' && c <= '9' { digits += 1; continue }
+            if digits == 0 { return false }
+            if part < 2 && c != '.' { return false }
+            if part == 2 && c != '.' && c != '+' && c != '-' { return false }
+            part += 1
+            digits = 0
+        } else if !(std.text.is_ascii_alnum(c) || c == '_' || c == '.' || c == '+' || c == '-') { return false }
+    }
+    part == 3 || (part == 2 && digits > 0)
+}
+
+test "versions compare by their numbers" {
+    assert is_newer("1.10.0", "1.9.9") && is_newer("2.0.0-beta.1", "1.9.9")
+    assert !is_newer("1.8.0", "1.8.0") && !is_newer("1.8.0-beta.1", "1.8.0") && !is_newer("1.7.9", "1.8.0")
+    assert is_version("1.8.0") && is_version("1.8.0-beta.1")
+    assert !is_version("1.8") && !is_version("soon") && !is_version("1.8.0 x") && !is_version("")
+}

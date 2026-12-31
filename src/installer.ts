@@ -6,12 +6,12 @@
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
 import { mkdir, readFile, rename, writeFile, copyFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
+import { bloodServerFile, homeDir, installBloodServer } from "./blood-server.js";
 
 export const SERVER_NAME = "synapse";
-/** How every client launches the server. */
-export const SERVER_COMMAND = ["npx", "-y", "synapse-mindmap", "mcp"] as const;
+/** How every client launches the server, unless it's told to use the experimental one (see blood-server.ts). */
+export const SERVER_COMMAND: readonly string[] = ["npx", "-y", "synapse-mindmap", "mcp"];
 
 export type ClientId = "claude-code" | "claude-desktop" | "cursor" | "opencode" | "codex";
 
@@ -22,9 +22,9 @@ export interface Client {
   target(): string;
   detected(): boolean;
   configured(): Promise<boolean>;
-  /** What install() would do, shown before asking and for --dry-run. */
-  plan(): string;
-  install(options: { force: boolean }): Promise<void>;
+  /** What install() would do, shown before asking and for --dry-run. `command` starts the server. */
+  plan(command: readonly string[]): string;
+  install(options: { force: boolean; command: readonly string[] }): Promise<void>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -46,11 +46,6 @@ export function findOnPath(command: string): string | null {
     }
   }
   return null;
-}
-
-/** Like Node's os.homedir() on POSIX ($HOME first); Bun's ignores runtime changes to HOME. */
-function homeDir(): string {
-  return (process.platform !== "win32" && process.env.HOME) || os.homedir();
 }
 
 /** Runs the CLI found on PATH by absolute path, so we execute exactly the binary we detected. */
@@ -125,8 +120,7 @@ function objectAt(parent: Record<string, unknown>, key: string): Record<string, 
 
 /** Claude Desktop and Cursor: `{ "mcpServers": { "synapse": { command, args, env } } }`. */
 function mcpServersJsonClient(id: ClientId, name: string, file: () => string, appDir: () => string): Client {
-  const entry = () => {
-    const [command, ...args] = SERVER_COMMAND;
+  const entry = ([command, ...args]: readonly string[]) => {
     const PATH = guiPath();
     return { command, args, ...(PATH ? { env: { PATH } } : {}) };
   };
@@ -136,10 +130,10 @@ function mcpServersJsonClient(id: ClientId, name: string, file: () => string, ap
     target: file,
     detected: () => existsSync(appDir()),
     configured: async () => SERVER_NAME in objectAt(await readJsonConfig(file()), "mcpServers"),
-    plan: () => `set mcpServers.${SERVER_NAME} in ${file()}:\n${JSON.stringify({ [SERVER_NAME]: entry() }, null, 2)}`,
-    async install() {
+    plan: (command) => `set mcpServers.${SERVER_NAME} in ${file()}:\n${JSON.stringify({ [SERVER_NAME]: entry(command) }, null, 2)}`,
+    async install({ command }) {
       const config = await readJsonConfig(file());
-      objectAt(config, "mcpServers")[SERVER_NAME] = entry();
+      objectAt(config, "mcpServers")[SERVER_NAME] = entry(command);
       const backup = await writeJsonConfig(file(), config);
       if (backup) console.log(`    backup: ${backup}`);
     },
@@ -159,10 +153,10 @@ function openCodeConfigFile(): string {
   return existsSync(jsonc) ? jsonc : path.join(dir, "opencode.json");
 }
 
-const OPENCODE_ENTRY = { type: "local", command: [...SERVER_COMMAND] };
+const openCodeEntry = (command: readonly string[]) => ({ type: "local", command });
 
-const CLAUDE_CODE_ADD = ["mcp", "add", "--scope", "user", SERVER_NAME, "--", ...SERVER_COMMAND];
-const CODEX_ADD = ["mcp", "add", SERVER_NAME, "--", ...SERVER_COMMAND];
+const claudeCodeAdd = (command: readonly string[]) => ["mcp", "add", "--scope", "user", SERVER_NAME, "--", ...command];
+const codexAdd = (command: readonly string[]) => ["mcp", "add", SERVER_NAME, "--", ...command];
 
 export const CLIENTS: readonly Client[] = [
   {
@@ -172,10 +166,10 @@ export const CLIENTS: readonly Client[] = [
     detected: () => !!findOnPath("claude"),
     // `claude mcp get` launches the server to health-check it, so detect duplicates from `add` instead.
     configured: async () => false,
-    plan: () => `run: claude ${shellQuote(CLAUDE_CODE_ADD)}`,
-    async install({ force }) {
+    plan: (command) => `run: claude ${shellQuote(claudeCodeAdd(command))}`,
+    async install({ force, command }) {
       if (force) run("claude", ["mcp", "remove", "--scope", "user", SERVER_NAME]);
-      const result = run("claude", CLAUDE_CODE_ADD);
+      const result = run("claude", claudeCodeAdd(command));
       if (result.ok) return;
       if (/already exists/i.test(result.output)) throw new AlreadyConfigured();
       throw new Error(result.output || "claude mcp add failed");
@@ -202,15 +196,15 @@ export const CLIENTS: readonly Client[] = [
       const mcp = objectAt(await readJsonConfig(openCodeConfigFile()), "mcp");
       return SERVER_NAME in mcp || SERVER_NAME in objectAt(mcp, "servers");
     },
-    plan: () =>
-      `set mcp.servers.${SERVER_NAME} in ${openCodeConfigFile()}:\n${JSON.stringify({ [SERVER_NAME]: OPENCODE_ENTRY }, null, 2)}`,
-    async install() {
+    plan: (command) =>
+      `set mcp.servers.${SERVER_NAME} in ${openCodeConfigFile()}:\n${JSON.stringify({ [SERVER_NAME]: openCodeEntry(command) }, null, 2)}`,
+    async install({ command }) {
       const file = openCodeConfigFile();
       const config = await readJsonConfig(file);
       if (Object.keys(config).length === 0) config.$schema = "https://opencode.ai/config.json";
       const mcp = objectAt(config, "mcp");
       delete mcp[SERVER_NAME]; // legacy V1 location
-      objectAt(mcp, "servers")[SERVER_NAME] = OPENCODE_ENTRY;
+      objectAt(mcp, "servers")[SERVER_NAME] = openCodeEntry(command);
       const backup = await writeJsonConfig(file, config);
       if (backup) console.log(`    backup: ${backup}`);
     },
@@ -221,9 +215,9 @@ export const CLIENTS: readonly Client[] = [
     target: () => "codex mcp (~/.codex/config.toml)",
     detected: () => !!findOnPath("codex"),
     configured: async () => run("codex", ["mcp", "get", SERVER_NAME]).ok,
-    plan: () => `run: codex ${shellQuote(CODEX_ADD)}`,
-    async install() {
-      const result = run("codex", CODEX_ADD);
+    plan: (command) => `run: codex ${shellQuote(codexAdd(command))}`,
+    async install({ command }) {
+      const result = run("codex", codexAdd(command));
       if (!result.ok) throw new Error(result.output || "codex mcp add failed");
     },
   },
@@ -241,6 +235,8 @@ export interface InitOptions {
   yes?: boolean;
   force?: boolean;
   dryRun?: boolean;
+  /** Use the experimental server written in Blood instead of the Node one. */
+  experimentalBlood?: boolean;
   /** Asks a yes/no question; required unless `yes` or `dryRun`. */
   confirm?: (question: string) => Promise<boolean>;
 }
@@ -257,6 +253,11 @@ export async function init(options: InitOptions = {}): Promise<Record<string, In
     return {};
   }
 
+  const command = options.experimentalBlood ? [bloodServerFile()] : SERVER_COMMAND;
+  // Before any client is pointed at it: if it doesn't run here, nothing has changed.
+  if (options.experimentalBlood && options.dryRun) console.log(`Would copy the experimental server to ${bloodServerFile()}`);
+  else if (options.experimentalBlood) console.log(`Copied the experimental server to ${installBloodServer()}`);
+
   const outcomes: Record<string, InitOutcome> = {};
   for (const client of selected) {
     console.log(`\n▸ ${client.name}`);
@@ -266,7 +267,7 @@ export async function init(options: InitOptions = {}): Promise<Record<string, In
         outcomes[client.id] = "already-configured";
         continue;
       }
-      console.log(client.plan().replace(/^/gm, "  "));
+      console.log(client.plan(command).replace(/^/gm, "  "));
       if (options.dryRun) {
         outcomes[client.id] = "dry-run";
         continue;
@@ -275,7 +276,7 @@ export async function init(options: InitOptions = {}): Promise<Record<string, In
         outcomes[client.id] = "skipped";
         continue;
       }
-      await client.install({ force: !!options.force });
+      await client.install({ force: !!options.force, command });
       console.log("  ✔ configured");
       outcomes[client.id] = "configured";
     } catch (err) {
@@ -283,7 +284,7 @@ export async function init(options: InitOptions = {}): Promise<Record<string, In
         console.log("  already configured; use --force to replace it");
         outcomes[client.id] = "already-configured";
       } else if (err instanceof ConfigParseError) {
-        console.log(`  ✖ ${err.message} Add this yourself:\n${client.plan().replace(/^/gm, "    ")}`);
+        console.log(`  ✖ ${err.message} Add this yourself:\n${client.plan(command).replace(/^/gm, "    ")}`);
         outcomes[client.id] = "failed";
       } else {
         console.log(`  ✖ ${err instanceof Error ? err.message : String(err)}`);

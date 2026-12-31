@@ -27,6 +27,7 @@
   },
   "files": [
     "dist",
+    "native",
     "viewer/index.html",
     "viewer/fonts",
     "docs/public/logo.png",
@@ -41,6 +42,7 @@
     "dev": "bun --watch src/index.ts",
     "viewer": "bun run build && SYNAPSE_DATA_DIR=./data node dist/cli.js viewer",
     "test": "tsc -p tests && npm run build:web && bun test",
+    "test:blood": "bun blood/test.mjs",
     "typecheck": "tsc --noEmit -p . && tsc -p viewer && tsc -p tests"
   },
   "engines": {

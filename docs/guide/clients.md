@@ -40,6 +40,8 @@ npx synapse-mindmap init --client cursor --yes     # one client, no prompts (con
 npx synapse-mindmap init --client claude-code --force  # replace an existing entry
 ```
 
+`--experimental-blood` sets up a smaller, faster server that's still an experiment. See [Experimental server](../reference/cli#experimental-server).
+
 When it's done, `init` prints where mindmaps are stored and suggests `npx synapse-mindmap viewer --open`. If any client fails, it exits with code 1. After setup, **restart the client** or reconnect its MCP servers.
 
 ## Manual setup
