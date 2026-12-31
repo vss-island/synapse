@@ -156,6 +156,9 @@ pub struct Doc {
     /// The newest Synapse version that has saved this file.
     @std.Json(omit_empty: true)
     pub saved_by: Option<str>
+    /// The MCP server whose agent changed it last: this one, or absent for the Node one.
+    @std.Json(omit_empty: true)
+    pub server: Option<str>
     pub title: str
     @std.Json(omit_empty: true)
     pub workspace_path: Option<str>

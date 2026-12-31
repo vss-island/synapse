@@ -6,6 +6,7 @@ import type { Box, Size } from "./camera.js";
 import { TYPE_BADGES, toneClass } from "./display.js";
 import { escXml } from "./dom.js";
 import { hueOf } from "./hue.js";
+import { serverClass } from "./server-mark.js";
 import { ROOT } from "./layout.js";
 import { pillLabel } from "./link-routing.js";
 import { FONT_FAMILY, measurer } from "./measure.js";
@@ -282,7 +283,7 @@ function draw(doc: MindmapDocument, { cells, runs, connections, context, branche
     centers,
     minis,
     cellCount: cells.size,
-    html: `<g class="scene neurons hue-${hue}"><g transform="translate(${ox} ${oy})">
+    html: `<g class="scene neurons hue-${hue} ${serverClass(doc)}"><g transform="translate(${ox} ${oy})">
       <g class="axons">${axons.map(drawAxon).join("")}</g>
       ${heading}
       ${cellEls}

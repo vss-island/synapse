@@ -193,8 +193,10 @@ pub fn hold(id: str, wait_ms: i64 = LOCK_WAIT_MS) needs { std.sys.Fs, std.sys.En
     take_lock(lock_file(id), wait_ms)?
 }
 
-/// Note which version is saving `doc`, keeping a newer one: what that one wrote is still in there.
+/// Note which version is saving `doc`, keeping a newer one: what that one wrote is still in there. And that this
+/// server is, which the viewer shows.
 fn stamp_version(mut doc: Doc) {
+    doc.server = .Some("blood")
     if doc.saved_by is .Some(v) && is_version(v) && is_newer(v, VERSION) { return }
     doc.saved_by = .Some(VERSION.clone())
 }

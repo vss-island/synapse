@@ -5,6 +5,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { printablePath } from "./model/printable-path.js";
 import { waitsSettled } from "./questions.js";
+import { servesAgents } from "./store.js";
 import { tools } from "./tools.js";
 import { VERSION } from "./version.js";
 
@@ -66,6 +67,7 @@ async function stop(): Promise<void> {
 }
 
 async function main() {
+  servesAgents();
   await server.connect(new StdioServerTransport());
   // The stdio transport doesn't notice its client going away.
   process.stdin.once("end", () => void stop());

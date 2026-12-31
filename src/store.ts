@@ -107,8 +107,15 @@ export function load(id: MindmapId): Promise<MindmapDocument | null> {
   return readDocument(filePath(id));
 }
 
-/** Note which version is saving `doc`, keeping a newer one: what that one wrote is still in there. */
+let agentsServer = false;
+/** Say that this process is an agent's MCP server, so what it saves counts as recorded by it. The viewer's own saves don't. */
+export function servesAgents(): void {
+  agentsServer = true;
+}
+
+/** Note which version is saving `doc`, keeping a newer one: what that one wrote is still in there. And which server, if one is. */
 function stampVersion(doc: MindmapDocument): void {
+  if (agentsServer) delete doc.server;
   const saved = Saved.safeParse(doc);
   if (!saved.success || !isNewer(saved.data.savedBy)) doc.savedBy = VERSION;
 }
@@ -325,6 +332,7 @@ function summarize(doc: MindmapDocument): MindmapListItem {
     title: doc.title,
     updatedAt: doc.updatedAt,
     createdAt: doc.createdAt,
+    server: doc.server,
     workspacePath: doc.workspacePath,
     repoPath: doc.repoPath,
     archivedAt: doc.archivedAt,

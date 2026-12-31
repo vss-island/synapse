@@ -71,6 +71,7 @@
     --on-core: #ffffff;
     --on-blue: #ffffff;
     --found: #d9a400;
+    --blood: #a3195b; /* the Blood server's mark: a wine red, well away from coral */
     --blue-m: #c5d0ff; --blue-i: #9db0ff; --blue-k: #1d2f86;
     --violet-m: #dfcfff; --violet-i: #c4a5ff; --violet-k: #47208a;
     --teal-m: #b6e6df; --teal-i: #84d1c7; --teal-k: #0b5750;
@@ -124,6 +125,7 @@
       --on-core: #0a1024;
       --on-blue: #0a1024;
       --found: #ffd45e;
+      --blood: #d6457f;
       --blue-m: #22356e; --blue-i: #3558b8; --blue-k: #d6e4ff;
       --violet-m: #3a2766; --violet-i: #6545ad; --violet-k: #e6d9ff;
       --teal-m: #124449; --teal-i: #1f7a7d; --teal-k: #c4f5ee;
@@ -159,6 +161,13 @@
   .logo-lines { fill: none; stroke: var(--blue); stroke-width: 3; stroke-linecap: round; }
   .logo-faint { opacity: 0.45; }
   .logo-dots { fill: var(--text); }
+  .logo-drop { fill: var(--blood); stroke: var(--bg); stroke-width: 2; display: none; }
+  .legend-blood { display: none; }
+  .legend-drop { width: 11px; height: 14px; fill: var(--blood); }
+  .blood-shown .legend-blood { display: flex; }
+  .blood-shown .logo-drop { display: inline; }
+  .blood-shown .logo-middle { display: none; }
+  .server-mark { font-size: 12px; font-weight: 600; color: var(--blood); padding: 2px 9px; border: 1.5px solid currentColor; border-radius: 999px; margin-left: -4px; }
 
   header h1 {
     font-size: 17px;
@@ -824,6 +833,12 @@
   .n-membrane, .n-dendrites { fill: var(--m); }
   .n-body { fill: var(--i); }
   .n-core { fill: var(--k); }
+  .n-hollow { fill: var(--i); }
+  /* A session recorded by the Blood server has drops for nuclei (viewer/server-mark.ts). */
+  .by-blood { --drop: inline; --round: none; }
+  .by-node { --drop: none; --round: inline; }
+  .n-drop { display: var(--drop, none); }
+  .n-round { display: var(--round, inline); }
   .n-outline { fill: var(--bg); stroke: var(--dim); stroke-width: 2.6; stroke-dasharray: 5 6; }
   .look-next .n-dendrites { fill: var(--dim); }
   .n-axon { fill: none; stroke: var(--i); stroke-linecap: round; }
@@ -1991,10 +2006,12 @@
   <a class="logo" href="#overview" title="Every session at a glance ( o )" aria-label="Synapse, every session">
     <svg class="logo-mark" viewBox="4 6 56 54" aria-hidden="true">
       <g class="logo-lines"><path d="M32 33 15 20M32 33 49 17M32 33 17 48M32 33 50 46"/><path class="logo-faint" d="M15 20 49 17M49 17 50 46M17 48 50 46"/></g>
-      <g class="logo-dots"><circle cx="32" cy="33" r="7"/><circle cx="15" cy="20" r="5"/><circle cx="49" cy="17" r="5"/><circle cx="17" cy="48" r="5"/><circle cx="50" cy="46" r="5"/></g>
+      <g class="logo-dots"><circle class="logo-middle" cx="32" cy="33" r="7"/><circle cx="15" cy="20" r="5"/><circle cx="49" cy="17" r="5"/><circle cx="17" cy="48" r="5"/><circle cx="50" cy="46" r="5"/></g>
+      <path class="logo-drop" d="M30.9 16.4A1.3 1.3 0 0 1 33.1 16.4L40.6 29.2A10 10 0 1 1 23.4 29.2Z"/>
     </svg>
     <h1>Synapse</h1>
   </a>
+  <span id="server-mark" class="server-mark" hidden>Blood</span>
   <span id="live-indicator" class="live-pill" role="status"><span id="live-text"></span></span>
 </header>
 
@@ -2069,6 +2086,7 @@
         <div class="legend-item legend-neuron"><span class="legend-cell legend-next"></span> Planned, or a guess</div>
         <div class="legend-item legend-neuron"><span class="legend-cell legend-hot"></span> Needs you, or a risk</div>
         <div class="legend-item legend-neuron"><span class="legend-dots"></span> Being changed now</div>
+        <div class="legend-item legend-neuron legend-blood"><svg class="legend-drop" viewBox="22 15 20 30" aria-hidden="true"><path d="M30.9 16.4A1.3 1.3 0 0 1 33.1 16.4L40.6 29.2A10 10 0 1 1 23.4 29.2Z"/></svg> Drops: recorded by the Blood server</div>
         <div class="legend-item legend-status"><span class="legend-swatch tone-planned"></span> Planned</div>
         <div class="legend-item legend-status"><span class="legend-swatch tone-in_progress"></span> In Progress</div>
         <div class="legend-item legend-status"><span class="legend-swatch tone-completed"></span> Completed</div>

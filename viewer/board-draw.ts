@@ -6,6 +6,7 @@ import { ANSWER_NOTES, answerStatus, askedOf, canSend, draftOf, problemOf, reply
 import { MAX_ANSWER } from "./answer-send.js";
 import { escXml } from "./dom.js";
 import { hueOf } from "./hue.js";
+import { serverClass } from "./server-mark.js";
 import { FONT_FAMILY, measurer } from "./measure.js";
 import { sessionLook } from "./mini-cell.js";
 import { axon, cellSvg, membraneRadius, stretchedCellSvg } from "./neuron-shape.js";
@@ -95,7 +96,7 @@ export function drawMeeting({ a, b }: OverlapPair): string {
   const shape = from && to ? axon({ from, to, live: true, width: 7 }) : null;
   const cells = ends.map(({ s, look, x }, i) => {
     const dendrites = i === 0 ? [110, 150, 210, 250] : [70, 30, 330, 290];
-    return `<g class="hue-${hueOf(s.id)}"><g class="look-${look} ${look === "hot" ? "hot" : ""}" transform="translate(${x} ${y})">${cellSvg({ seed: s.id, r, look, dendrites, arms: i === 0 ? [0] : [] })}</g></g>`;
+    return `<g class="hue-${hueOf(s.id)} ${serverClass(s)}"><g class="look-${look} ${look === "hot" ? "hot" : ""}" transform="translate(${x} ${y})">${cellSvg({ seed: s.id, r, look, dendrites, arms: i === 0 ? [0] : [] })}</g></g>`;
   });
   return `<svg class="board-synapse" viewBox="0 0 ${width} ${height}" aria-hidden="true"><g class="hot">${shape?.svg ?? ""}</g>${cells.join("")}<g class="hot">${shape?.over ?? ""}</g></svg>`;
 }
