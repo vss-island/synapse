@@ -4,6 +4,8 @@ repo = "https://github.com/vss-island/synapse"
 source = "docs"
 out = "dist/docs"
 base = "/synapse/"
+symbol = "neuron"
+theme = "cobalt"
 anchors = "vitepress"
 logo = "public/icon.svg"
 
