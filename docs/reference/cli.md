@@ -74,6 +74,8 @@ This sets up a second version of the MCP server, written in [Blood](https://gith
 
 There is one viewer for both servers. It's still the Node.js one.
 
+![A session recorded by the Blood server: Blood's icon and name beside the Synapse logo, and drops in the cells](../screenshots/blood-session.png)
+
 ## `viewer`
 
 ```sh
