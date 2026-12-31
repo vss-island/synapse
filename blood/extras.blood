@@ -151,6 +151,12 @@ pub fn tuck(text: str, shape: Shape, by_id: bool = false) -> str fails { std.jso
     out.into_str_lossy()
 }
 
+fn has_field(c: std.json.Cursor, key: str) -> bool fails { std.json.Bad } {
+    let fields = c
+    while fields.next_field()? is .Some(f) { if f.key_eq(key) { return true } }
+    false
+}
+
 fn untuck_into(c: std.json.Cursor, mut out: std.bytes.Bytes) fails { std.json.Bad } {
     match c.kind()? {
         .Object => {
@@ -160,9 +166,15 @@ fn untuck_into(c: std.json.Cursor, mut out: std.bytes.Bytes) fails { std.json.Ba
             while fields.next_field()? is .Some(f) {
                 if f.key_eq(MORE) {
                     // Copied as it was: what a newer version keeps in there isn't ours to look into.
-                    let raw = f.value.raw()?
-                    if !first { out.push_byte(',') }
-                    out.push_bytes(raw[1..raw.len() - 1])
+                    let unknown = f.value
+                    while unknown.next_field()? is .Some(u) {
+                        // A node or touch that has changed its kind may have got a field of its own by that name.
+                        if has_field(c, u.key_str()?)? { continue }
+                        push_key(mut out, u.key_raw, first)
+                        first = false
+                        out.push_bytes(u.value.raw()?)
+                    }
+                    continue
                 } else {
                     push_key(mut out, f.key_raw, first)
                     untuck_into(f.value, mut out)?
@@ -223,6 +235,10 @@ test "unknown fields come back where they were" {
     let back = std.json.Value.parse(untuck(tucked))?
     assert std.json.encode(back.get("newDoc")?) == r#"{"a":[1,2.50]}"#
     assert std.json.encode(back.get("nodes")?) == r#"{"root":{"id":"root","files":[{"path":"a","y":"\"$more\":"}],"x":1}}"#
+}
+
+test "a field that became known is saved once" {
+    assert untuck(r#"{"type":"task","status":"planned","$more":{"status":{"odd":1},"x":2}}"#) == r#"{"type":"task","status":"planned","x":2}"#
 }
 
 test "a file without unknown fields stays as it is" {

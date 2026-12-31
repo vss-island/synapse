@@ -214,6 +214,12 @@ async function otherTools(command) {
   await on("add_node", { parentId: "root", label: "beside it", type: "note" });
   await on("get_mindmap", {});
   await on("unlink_nodes", { from: "root", to: two, label: null });
+  // Such a field gives way when the node or the touch becomes one that has it.
+  if (note) {
+    await on("update_node", { nodeId: note.id, type: "task", status: "planned" });
+    await on("log_file_touch", { nodeId: note.id, path: "odd.ts", action: "modify", changes: [{ kind: "add", symbol: "f" }] });
+    await on("get_mindmap", {});
+  }
   later.nodes[two].type = "hologram";
   later.savedBy = "99.0.0";
   writeFileSync(file, JSON.stringify(later));

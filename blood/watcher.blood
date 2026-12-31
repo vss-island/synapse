@@ -255,6 +255,8 @@ struct Seen { path: str, action: str }
 /// Record the pending batch. Returns whether to go on watching.
 fn flush(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } fails { Fault } {
     let batch = std.mem.replace(mut w.pending, Map.new())
+    // `refresh` may start the next batch meanwhile.
+    let batch_start = w.batch_start
     if batch.len() == 0 { return true }
     if taken_over(w) { return false }
     let .Some(mindmap) = readable(w.mindmap_id) else { return false }
@@ -290,7 +292,7 @@ fn flush(mut w: Workspace) -> bool needs { std.sys.Host, std.os.Libc } fails { F
     // HEAD's reflog says what last moved it and when. Files that now match HEAD came from git.
     let moved = git(w.dir, ["reflog", "-1", "--date=unix", "--format=%gd%x00%gs", "HEAD"]).trim().split("\u{0}")
     let operation: str = if moved.len() > 1 { moved[1].clone() } else { "" }
-    let vcs = operation.len() > 0 && !operation.starts_with("commit") && moved_at(moved[0]) * 1000 >= w.batch_start - VCS_SETTLE_MS
+    let vcs = operation.len() > 0 && !operation.starts_with("commit") && moved_at(moved[0]) * 1000 >= batch_start - VCS_SETTLE_MS
     let changed: Set<str> = if vcs { git_listed(w.dir, ["diff", "--relative", "--name-only", "HEAD"], paths) } else { Set.new() }
 
     let done = try update(w.mindmap_id, { mut doc =>
