@@ -32,7 +32,7 @@ Clients that already have a `synapse` entry are skipped. `--force` replaces the 
 - **Codex**: `codex mcp get synapse` succeeds.
 - **JSON configs**: the file already has a `synapse` key.
 
-Useful flags (see the [CLI reference](../reference/cli#init) for all of them):
+Useful flags (see the [CLI reference](../reference/cli.md#init) for all of them):
 
 ```sh
 npx synapse-mindmap init --dry-run                 # show what would change, write nothing
@@ -40,7 +40,7 @@ npx synapse-mindmap init --client cursor --yes     # one client, no prompts (con
 npx synapse-mindmap init --client claude-code --force  # replace an existing entry
 ```
 
-`--experimental-blood` sets up a smaller, faster server that's still an experiment. See [Experimental server](../reference/cli#experimental-server).
+`--experimental-blood` sets up a smaller, faster server that's still an experiment. See [Experimental server](../reference/cli.md#experimental-server).
 
 When it's done, `init` prints where mindmaps are stored and suggests `npx synapse-mindmap viewer --open`. If any client fails, it exits with code 1. After setup, **restart the client** or reconnect its MCP servers.
 
@@ -238,9 +238,9 @@ npm view synapse-mindmap version
 ```
 
 ::: warning Updating from 1.7.0 or earlier
-Restart the viewer and all your agents together. A copy still running the old version erases what it doesn't know about when it changes a session: 1.6.1 or earlier erases its saved [handoff](./viewer#handoff), and 1.7.0 whatever later versions add. Later versions [keep it](./how-it-works#sharing-data-between-versions). Quit them all, delete npx's cache as below, then start them again.
+Restart the viewer and all your agents together. A copy still running the old version erases what it doesn't know about when it changes a session: 1.6.1 or earlier erases its saved [handoff](./viewer.md#handoff), and 1.7.0 whatever later versions add. Later versions [keep it](./how-it-works.md#sharing-data-between-versions). Quit them all, delete npx's cache as below, then start them again.
 
-If you pasted Synapse's rules into a file such as `CLAUDE.md`, replace them with the [updated instructions](./agent-instructions).
+If you pasted Synapse's rules into a file such as `CLAUDE.md`, replace them with the [updated instructions](./agent-instructions.md).
 :::
 
 **To update once,** quit your agents and any running viewer, delete npx's cache, then start them again:

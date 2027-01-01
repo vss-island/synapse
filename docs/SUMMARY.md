@@ -15,6 +15,13 @@
 - [MCP Tools](reference/tools.md)
 - [CLI](reference/cli.md)
 
+# Architecture
+
+- [System Overview](architecture.md)
+- [MCP Server & Tools](architecture-mcp.md)
+- [Live Viewer & Sync](architecture-viewer.md)
+- [Persistence & Git Sync](architecture-persistence.md)
+
 # Contributing
 
 - [Development](development.md)

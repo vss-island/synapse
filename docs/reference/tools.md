@@ -2,6 +2,11 @@
 
 The Synapse server provides 17 tools. Agents normally only need the first six. The rest are for inspecting and editing mindmaps.
 
+> [!NOTE]
+> For how tools are registered, validated with Zod, executed under file locks, and return compact `Ack` payloads, see [Architecture → MCP Server & Tools](../architecture-mcp.md).
+
+<div class="filterable" data-label="Filter MCP tools">
+
 | Tool | Purpose |
 |---|---|
 | [`create_mindmap`](#create-mindmap) | Start a mindmap with a plan |
@@ -22,6 +27,8 @@ The Synapse server provides 17 tools. Agents normally only need the first six. T
 | [`render_mindmap`](#render-mindmap) | Render as a Mermaid mindmap or flowchart, text, or JSON |
 | [`delete_mindmap`](#delete-mindmap) | Delete a mindmap |
 
+</div>
+
 **Return values.** Tools that modify a mindmap return a short JSON acknowledgement, not the whole document (which soon outgrows MCP clients' output limits): `mindmapId`, a one-line `summary`, and the nodes the call created or changed as `{ id, label, type, parent, status? }`, so the agent can read back generated node IDs. `create_mindmap` lists every plan node under `nodes`, `map_architecture` lists each `key` with its node, and `update_plan_status` adds `next`, and `log_file_touch` adds `fileNode` when `createChildNode` is set. `link_nodes`, `unlink_nodes`, `remove_node` and `delete_mindmap` return just `mindmapId` and `summary`. Use [`get_mindmap`](#get-mindmap) for the full document. Every input is validated before anything changes. Invalid input (an unknown enum value, a rename without `previousPath`, an ID with characters outside `[A-Za-z0-9_-]`) and impossible requests (an unknown or unreadable mindmap, an unknown node, a status on a node that isn't a task, a link that doesn't exist, a move under the node's own subtree) come back as MCP tool errors (`isError: true`) with a message saying what to fix, and nothing is saved.
 
 **Enums used below**
@@ -32,7 +39,7 @@ The Synapse server provides 17 tools. Agents normally only need the first six. T
 - *ChangeKind*: `add`, `modify`, `fix`, `refactor`, `rename`, `remove`, `test`
 - *LinkStyle*: `solid`, `dashed`, `animated`
 
-See [How It Works → Data model](../guide/how-it-works#data-model) for what these mean.
+See [How It Works → Data model](../guide/how-it-works.md#data-model) for what these mean.
 
 ## `create_mindmap`
 
@@ -42,7 +49,7 @@ Create a new mindmap to track a coding plan, touched files, and the agent's ment
 |---|---|---|---|
 | `title` | string | ✓ | Title of the mindmap / task |
 | `rootLabel` | string | | Label for the root node (defaults to `title`) |
-| `workspacePath` | string | | Absolute path to the project workspace/repo. Its repository is saved as `repoPath`, which is how the viewer groups worktrees, and its working tree as [`checkout`](../guide/how-it-works#data-model). It's used by git sync, and it starts the [workspace watcher](../guide/how-it-works#workspace-watcher), unless the plan has at least one task and all its tasks are completed. |
+| `workspacePath` | string | | Absolute path to the project workspace/repo. Its repository is saved as `repoPath`, which is how the viewer groups worktrees, and its working tree as [`checkout`](../guide/how-it-works.md#data-model). It's used by git sync, and it starts the [workspace watcher](../guide/how-it-works.md#workspace-watcher), unless the plan has at least one task and all its tasks are completed. |
 | `initialPlan` | PlanItem[] | | Plan steps to create under the root |
 
 *PlanItem*: `{ label: string (required), type?: NodeType, status?: TaskStatus, notes?: string, children?: PlanItem[] }`. Children are one level deep, so they don't have their own `children`. `type` defaults to `task` and `status` defaults to `planned`.
@@ -107,7 +114,7 @@ Record that a file was read, created, modified, renamed, or deleted, along with 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
 | `mindmapId` | string | ✓ | Mindmap ID |
-| `nodeId` | string | | Task or component to attach to. Defaults to the active `in_progress` node ([how the target is chosen](../guide/how-it-works#where-files-are-attached)). A `planned` task passed here is started (`in_progress`), so auto-detected changes follow it. |
+| `nodeId` | string | | Task or component to attach to. Defaults to the active `in_progress` node ([how the target is chosen](../guide/how-it-works.md#where-files-are-attached)). A `planned` task passed here is started (`in_progress`), so auto-detected changes follow it. |
 | `path` | string | ✓ | File path, such as `src/tools.ts` |
 | `action` | FileAction | | Defaults to `modify` |
 | `previousPath` | string | | The old path, when `action` is `rename` |
@@ -151,7 +158,7 @@ Update the status of a plan/task node and, optionally, start the next task in th
 
 ## `wait_for_answer`
 
-Ask the user a question the agent can't continue without, and wait for them to answer it in the [viewer](../guide/viewer#answering-a-waiting-agent). Setting a task to `blocked` with `update_plan_status` replies with a hint to use it.
+Ask the user a question the agent can't continue without, and wait for them to answer it in the [viewer](../guide/viewer.md#answering-a-waiting-agent). Setting a task to `blocked` with `update_plan_status` replies with a hint to use it.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -171,7 +178,7 @@ Returns: `mindmapId`, `nodeId`, `answered`, `summary`, and `answer` when there i
 
 ## `write_handoff`
 
-Leave the user a handoff when the work is finished. A finished session [opens on it](../guide/viewer#handoff) in the viewer, as the agent's own unchecked claims. Completing the last step with `update_plan_status` replies with a hint to write one, unless there's one already and no step was started since.
+Leave the user a handoff when the work is finished. A finished session [opens on it](../guide/viewer.md#handoff) in the viewer, as the agent's own unchecked claims. Completing the last step with `update_plan_status` replies with a hint to write one, unless there's one already and no step was started since.
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -201,7 +208,7 @@ It can be called before the last step is done, and then lists the steps still op
 
 ## `sync_git_status`
 
-Inspect `git status` and `git diff` in the workspace and attach every modified, created, deleted, or renamed file to the mindmap. See [Git sync](../guide/how-it-works#git-sync).
+Inspect `git status` and `git diff` in the workspace and attach every modified, created, deleted, or renamed file to the mindmap. See [Git sync](../guide/how-it-works.md#git-sync).
 
 | Parameter | Type | Required | Description |
 |---|---|---|---|
@@ -276,7 +283,7 @@ Update a node's label, status, type, notes, or attached files, or move it under 
 | `removeFiles` | string[] | | Paths to remove from the node's file touches. They go before `files` is applied, so a path in both starts a new entry. A path the node doesn't have is an error. Child `file` nodes aren't affected. |
 | `parentId` | string | | Move the node and its subtree under this parent. Its current parent changes nothing, and the node keeps its place among its siblings. The node itself or one of its descendants is an error. |
 
-Removing a file touch doesn't stop the [workspace watcher](../guide/how-it-works#workspace-watcher): if the file changes again, it's attached to the active task.
+Removing a file touch doesn't stop the [workspace watcher](../guide/how-it-works.md#workspace-watcher): if the file changes again, it's attached to the active task.
 
 ## `remove_node`
 
@@ -342,4 +349,4 @@ Delete a mindmap and all its nodes. This removes its JSON file from the data dir
 
 ## Prompt: `track-coding-plan`
 
-Besides tools, the server provides one MCP prompt. See [Agent Instructions](../guide/agent-instructions#the-track-coding-plan-prompt).
+Besides tools, the server provides one MCP prompt. See [Agent Instructions](../guide/agent-instructions.md#the-track-coding-plan-prompt).
