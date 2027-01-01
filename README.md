@@ -14,7 +14,7 @@
 2. **How the agent is thinking about the code (HLD / Mental Model)** (semantic `component`, `data_flow`, `decision`, `hypothesis`, and `risk` nodes connected by directed flow links)
 3. **Which files and symbols are being touched** (line ranges, symbols, diff summaries, and cross-highlighting between plan tasks and architectural components)
 
-📖 **Docs:** https://vsslog.dev/synapse/
+📖 **Docs:** https://vsslog.dev/synapse/ · [Getting Started](https://vsslog.dev/synapse/guide/getting-started) · [Architecture](https://vsslog.dev/synapse/architecture) ([MCP Server](https://vsslog.dev/synapse/architecture-mcp), [Live Viewer](https://vsslog.dev/synapse/architecture-viewer), [Persistence & Git Sync](https://vsslog.dev/synapse/architecture-persistence)) · [MCP Tools](https://vsslog.dev/synapse/reference/tools)
 
 ## Quick Start
 

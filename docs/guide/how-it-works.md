@@ -1,5 +1,9 @@
 # How It Works
 
+> [!TIP]
+> Looking for implementation-level internals (exact lock algorithms, polling timers, Zod invariants, pure layout engines, and module maps)? Jump to the [Architecture Deep Dives](../architecture.md):
+> [MCP Server & Tools](../architecture-mcp.md) · [Live Viewer & Sync](../architecture-viewer.md) · [Persistence & Git Sync](../architecture-persistence.md).
+
 ## Architecture
 
 ![The coding agent talks to the Synapse MCP server over stdio. The MCP server watches your git workspace and writes mindmaps, locks, claims, and question files into SYNAPSE_DATA_DIR. The local viewer server watches SYNAPSE_DATA_DIR, pushes updates over SSE to the browser UI, and writes back git sync, archive, and answer actions.](../diagrams/system-architecture.svg)
@@ -19,8 +23,8 @@ npx can keep an agent on an older version than the viewer, so two versions may w
 
 - A save keeps every field the version doesn't know, wherever it is in the file.
 - Each save records the newest version that has saved the file, as `savedBy`.
-- A session last changed through the experimental [Blood server](../reference/cli#experimental-server) has `server: "blood"`, which is how the viewer knows to draw it with drops. The 1.8.0 Node.js server keeps that field when it changes the session, so the drops can stay after it. Later versions remove it.
-- If a newer version saved something this one can't read, such as a new node type, the session is listed as unreadable with a message to [update Synapse](./clients#updating). The file isn't changed, and the viewer doesn't offer to delete it.
+- A session last changed through the experimental [Blood server](../reference/cli.md#experimental-server) has `server: "blood"`, which is how the viewer knows to draw it with drops. The 1.8.0 Node.js server keeps that field when it changes the session, so the drops can stay after it. Later versions remove it.
+- If a newer version saved something this one can't read, such as a new node type, the session is listed as unreadable with a message to [update Synapse](./clients.md#updating). The file isn't changed, and the viewer doesn't offer to delete it.
 
 Versions up to 1.7.0 do none of this. They drop the fields they don't know from any session they change.
 
@@ -44,7 +48,7 @@ All routes return `403` unless the `Host` header is `localhost`, `127.0.0.1`, or
 
 ### Comparing sessions' files
 
-The viewer warns when [two sessions changed the same file](./viewer#when-two-sessions-change-the-same-file). Each session's list entry carries the files it changed, relative to its `workspacePath`: `changedPaths` for those an agent logged and `detectedPaths` for those only the watcher or a git sync found. Both are left out of archived and finished sessions and of ones that haven't changed for a day, and together hold up to 8,000 characters. The entry's [`checkout`](#data-model), sent with them, says where those paths are. The browser does the comparing, over the whole list, each time an entry changes. So one session's update also corrects the warnings on every other session, without the server sending them again.
+The viewer warns when [two sessions changed the same file](./viewer.md#when-two-sessions-change-the-same-file). Each session's list entry carries the files it changed, relative to its `workspacePath`: `changedPaths` for those an agent logged and `detectedPaths` for those only the watcher or a git sync found. Both are left out of archived and finished sessions and of ones that haven't changed for a day, and together hold up to 8,000 characters. The entry's [`checkout`](#data-model), sent with them, says where those paths are. The browser does the comparing, over the whole list, each time an entry changes. So one session's update also corrects the warnings on every other session, without the server sending them again.
 
 ## Git sync and the workspace watcher
 
@@ -95,7 +99,7 @@ When a mindmap has a `workspacePath`, the MCP server watches that directory recu
 
 ## Questions for the user
 
-The MCP server and the viewer are separate processes that share only the data directory. When an agent calls [`wait_for_answer`](../reference/tools#wait-for-answer), the server writes the question to `<mindmap id>.questions`, the viewer stores your answer there, and the waiting call picks it up. It is a file of its own so that waiting doesn't change the mindmap's "last updated" time.
+The MCP server and the viewer are separate processes that share only the data directory. When an agent calls [`wait_for_answer`](../reference/tools.md#wait-for-answer), the server writes the question to `<mindmap id>.questions`, the viewer stores your answer there, and the waiting call picks it up. It is a file of its own so that waiting doesn't change the mindmap's "last updated" time.
 
 ![Sequence diagram showing wait_for_answer moving from the coding agent to the MCP server, writing a question file, streaming an open state to the viewer over SSE, sending the user's answer via POST /api/answer, returning the answer to the agent, and transitioning through open, sent, delivered, or missed states.](../diagrams/question-flow.svg)
 
@@ -172,7 +176,7 @@ A mindmap with a `workspacePath` in a git repository also has `repoPath`, the re
 
 It's optional. It's absent outside a repository and on mindmaps saved before it existed. For those, the viewer asks git when it lists a session it has to compare, once per workspace, without writing to the file. If git can't say, as for a deleted folder, the browser guesses from `workspacePath` and `repoPath`.
 
-Once the agent has called [`write_handoff`](../reference/tools#write-handoff), the mindmap has `handoff`: `writtenAt`, `outcome`, `toSettle`, `choices` and `readFirst`. An archived session also has `archivedAt`, the time it was archived in the viewer.
+Once the agent has called [`write_handoff`](../reference/tools.md#write-handoff), the mindmap has `handoff`: `writtenAt`, `outcome`, `toSettle`, `choices` and `readFirst`. An archived session also has `archivedAt`, the time it was archived in the viewer.
 
 IDs are generated: `mm_…` for mindmaps, `n_…` for nodes, `l_…` for links, and `q_…` for questions. The root node is always `root`.
 

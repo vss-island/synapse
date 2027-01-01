@@ -6,6 +6,9 @@ npx synapse-mindmap viewer --open
 
 The viewer is a local web page that draws every mindmap in your data directory. It updates live while agents work. It only reads the data directory, except for the **Sync Git** button, answering a waiting agent, and archiving, restoring or deleting a session. Agents don't need it to be running.
 
+> [!NOTE]
+> For how the viewer server streams updates, guards against DNS rebinding and CSRF, folds large maps, animates FLIP transitions, and compares worktrees, see [Architecture → Live Viewer & Sync](../architecture-viewer.md).
+
 ## Layout
 
 ![Split view: the session list on the left, the plan and the code it touches in the middle, and the Inspector on the right](../screenshots/split-view.png)
@@ -43,7 +46,7 @@ What needs you comes in this order:
 
 Blocked steps come longest waiting first, and finished work latest first. A checked session that changes comes back. The viewer remembers what you've checked in your browser.
 
-A running session shows its current step, its progress as beads, and when it last changed. One that hasn't changed for 30 minutes says how long, for example **Quiet for 45m**: its agent may be on a long step, or may have stopped. File edits that the [workspace watcher](./how-it-works#git-sync-and-the-workspace-watcher) picks up count as changes too. A green dot marks a session updated in the last 2 minutes. Hover over a row for its progress in numbers, its repository and its worktree.
+A running session shows its current step, its progress as beads, and when it last changed. One that hasn't changed for 30 minutes says how long, for example **Quiet for 45m**: its agent may be on a long step, or may have stopped. File edits that the [workspace watcher](./how-it-works.md#git-sync-and-the-workspace-watcher) picks up count as changes too. A green dot marks a session updated in the last 2 minutes. Hover over a row for its progress in numbers, its repository and its worktree.
 
 Click a row to open its session; <kbd>⌘</kbd>-click (<kbd>Ctrl</kbd>-click on Windows and Linux) opens it in a new tab. Press <kbd>o</kbd> or click **Overview** again to go back to the session you had open, or use the browser's Back button.
 
@@ -80,8 +83,8 @@ It means only that both sessions changed the file, not that their changes confli
 
 - **Which sessions**: those of one repository (all its worktrees) that aren't archived and changed in the last day. A finished session still counts against sessions in other worktrees, because its work may not be merged yet. Archive it once it is, to clear the warning. A session without a `workspacePath` never takes part.
 - **Which changes**: creating, modifying, deleting and renaming; a rename counts under both names. Reading a file doesn't count. A file is matched by its place in the repository, so it's the same file in every worktree. Paths outside the session's workspace are left out.
-- **Auto-detected files** count between worktrees. Between sessions in one working tree they don't, and both agents must have logged the file: the [workspace watcher and git sync](./how-it-works#git-sync-and-the-workspace-watcher) can't tell which of those sessions made an edit.
-- **Worktrees** can be in any folder: the viewer asks git [which working tree a workspace is in](./how-it-works#data-model). A session in one checkout that logs a file in a worktree nested inside it, such as `trees/fix`, counts as editing that worktree. For a worktree outside `.worktrees/` and `.claude/worktrees/`, that works only if it existed when the session's mindmap was created or last synced with git, or another session being compared is in it.
+- **Auto-detected files** count between worktrees. Between sessions in one working tree they don't, and both agents must have logged the file: the [workspace watcher and git sync](./how-it-works.md#git-sync-and-the-workspace-watcher) can't tell which of those sessions made an edit.
+- **Worktrees** can be in any folder: the viewer asks git [which working tree a workspace is in](./how-it-works.md#data-model). A session in one checkout that logs a file in a worktree nested inside it, such as `trees/fix`, counts as editing that worktree. For a worktree outside `.worktrees/` and `.claude/worktrees/`, that works only if it existed when the session's mindmap was created or last synced with git, or another session being compared is in it.
 - **Deleted worktrees**: a mindmap saved before the working tree was recorded, whose folder is gone, is placed by its path alone, and can miss a file.
 - **Very large sessions** are compared by about 200 files: those the agent logged first, then the most recently changed. So the warning can miss a file, and its count can be low.
 
@@ -99,13 +102,13 @@ The file count is the files an agent logged, followed by the ones found only by 
 - **Archived**: the button beside the filter shows how many sessions are archived. Click it to list them, with **Restore** and **Delete** on each one, and again to go back.
 
   <img src="../screenshots/archive-sessions.png" alt="Sessions panel with the Archived toggle active and Restore and Delete buttons shown on a hovered session" width="260">
-- **Delete**: on an archived or unreadable session, click **Delete**, then **Confirm** within a few seconds. This removes the mindmap file for good and can't be undone. An unreadable file whose name isn't a mindmap ID has no **Delete** button, so remove it from the data directory yourself. An agent can do the same with [`delete_mindmap`](../reference/tools#delete-mindmap).
+- **Delete**: on an archived or unreadable session, click **Delete**, then **Confirm** within a few seconds. This removes the mindmap file for good and can't be undone. An unreadable file whose name isn't a mindmap ID has no **Delete** button, so remove it from the data directory yourself. An agent can do the same with [`delete_mindmap`](../reference/tools.md#delete-mindmap).
 - **Live dot**: shown on sessions updated in the last 2 minutes.
 - **Filter**: type in the box to narrow the list. It matches session titles, what's inside a session (node labels and notes, up to about 8,000 characters per session), and repository and worktree names. Matches are one list, newest first, and each row names its repository. Archived sessions are included and marked **archived**. The header shows how many match, for example **Sessions (34 of 124)**.
 - **All / Running / Blocked / Finished**: show only sessions with a task in progress, a blocked task, or every task completed, in one list like the filter's.
 - **<kbd>⌥</kbd> <kbd>↑</kbd> / <kbd>⌥</kbd> <kbd>↓</kbd>** (<kbd>Alt</kbd> on Windows and Linux): switch to the previous or next session in the list as shown, skipping collapsed groups.
 - **Session titles** are links: <kbd>Tab</kbd> to one and press <kbd>Enter</kbd> to open it, or <kbd>⌘</kbd>-click (<kbd>Ctrl</kbd>-click on Windows and Linux) to open it in a new tab.
-- **Unreadable sessions**: a mindmap file that can't be read, because of its permissions, damaged JSON, or not being a valid mindmap, is listed at the bottom of the sidebar with the reason. It can't be opened, but you can **Delete** it there, or the agent can remove it with [`delete_mindmap`](../reference/tools#delete-mindmap). If a newer version of Synapse saved it, the file is probably fine: the message says to [update](./clients#updating), and there is no **Delete** button. If updating doesn't help, the file is damaged, and the updated viewer lets you delete it.
+- **Unreadable sessions**: a mindmap file that can't be read, because of its permissions, damaged JSON, or not being a valid mindmap, is listed at the bottom of the sidebar with the reason. It can't be opened, but you can **Delete** it there, or the agent can remove it with [`delete_mindmap`](../reference/tools.md#delete-mindmap). If a newer version of Synapse saved it, the file is probably fine: the message says to [update](./clients.md#updating), and there is no **Delete** button. If updating doesn't help, the file is damaged, and the updated viewer lets you delete it.
 - **Links**: the URL hash holds the session ID, for example `http://localhost:4040/#mm_Ab12Cd34`. Bookmark or share it to open that session directly, or paste it into an open viewer tab to switch to it. A link to a session that doesn't exist leaves the open session on screen and puts its URL back.
 - **Back and Forward**: each switch adds an entry to the browser's history, so these buttons step through the sessions you opened.
 - The handle on the edge of the list (**‹**) hides it, and shows it again. The viewer remembers this setting. In narrow windows it opens the list as a drawer instead.
@@ -194,7 +197,7 @@ The agent has ended its turn by then, so you can't answer it here. **Copy a prom
 
 Everything on the page is what the agent said. Synapse doesn't run the tests or read the code, so it never says that something was verified.
 
-Agents write the handoff with [`write_handoff`](../reference/tools#write-handoff). Agents whose rules you pasted earlier need the [updated instructions](./agent-instructions). Without a handoff, the page is put together from the map and says so: the risks to settle, the decisions, the notes on steps, and the three files with the most changes.
+Agents write the handoff with [`write_handoff`](../reference/tools.md#write-handoff). Agents whose rules you pasted earlier need the [updated instructions](./agent-instructions.md). Without a handoff, the page is put together from the map and says so: the risks to settle, the decisions, the notes on steps, and the three files with the most changes.
 
 **See the map** goes to the map, and **Handoff** beside the view buttons comes back. When a session finishes while you're watching its map, you stay on the map. If the agent starts working again, the page gives way to the map. In the session list and on the overview, a finished session's row says, for example, **2 things to settle**, in coral if the agent put them in a handoff and you haven't marked the session checked. **Mark checked**, beside **See the map**, takes it off [what needs you](#overview); click it again to put it back.
 
@@ -228,7 +231,7 @@ The strip over the map shows the open session from when it started until now, or
 - A **hatched grey stretch** is 10 minutes or more with no activity, including the one running now. Once the activity log is full there are none: a full log drops the workspace watcher's file events, so a gap may not have been quiet.
 - Thin ticks are the session's other activity.
 
-Hover over any of them for the time and details. At the right, the strip sums up the session, for example **2h in all · 46m blocked · 1h 24m quiet**. The timeline is built from the [activity log](./how-it-works#activity-log), which keeps the latest 100 entries. When the log is full, the strip starts at its oldest entry and says **From …** instead of **Started …**, and a task that was already blocked then is blocked from the start.
+Hover over any of them for the time and details. At the right, the strip sums up the session, for example **2h in all · 46m blocked · 1h 24m quiet**. The timeline is built from the [activity log](./how-it-works.md#activity-log), which keeps the latest 100 entries. When the log is full, the strip starts at its oldest entry and says **From …** instead of **Started …**, and a task that was already blocked then is blocked from the start.
 
 ## Find on the map
 
@@ -302,7 +305,7 @@ Selecting another node clears a file highlight.
 
 ### Answering a waiting agent
 
-When an agent needs something only you can tell it, it asks with [`wait_for_answer`](../reference/tools#wait-for-answer). The task turns **blocked**, with the question in its notes, and the session shows up wherever blocked sessions do, including notifications. Click the task, type under **Your answer**, and click **Send** or press <kbd>⌘</kbd><kbd>↵</kbd> (<kbd>Ctrl</kbd><kbd>Enter</kbd>). The agent gets exactly what you typed, as your answer, and carries on.
+When an agent needs something only you can tell it, it asks with [`wait_for_answer`](../reference/tools.md#wait-for-answer). The task turns **blocked**, with the question in its notes, and the session shows up wherever blocked sessions do, including notifications. Click the task, type under **Your answer**, and click **Send** or press <kbd>⌘</kbd><kbd>↵</kbd> (<kbd>Ctrl</kbd><kbd>Enter</kbd>). The agent gets exactly what you typed, as your answer, and carries on.
 
 The box is there only while an agent is waiting. A task that is blocked with nobody waiting on it has its notes and no box: tell that agent in chat.
 
@@ -339,7 +342,7 @@ If the file is changed again after you marked it, the mark clears and the file s
 
 Your browser remembers the marks for each session, up to 5,000 marks altogether. Past that, the session you marked in longest ago loses its marks first. Marks on a file opened from disk last only until you open it again or reload the page. They have nothing to do with [what's changed since you last looked](#what-changed-since-you-last-looked).
 
-The files an agent logged come first. Files found only by the [workspace watcher](./how-it-works#git-sync-and-the-workspace-watcher) or a git sync are collapsed behind **Auto-detected files (N)**, and the tab label counts them separately, for example **Changes (6 +240)**. Lists show 50 files at a time with a button for more, and a list of 10 or more has a box to filter it by path.
+The files an agent logged come first. Files found only by the [workspace watcher](./how-it-works.md#git-sync-and-the-workspace-watcher) or a git sync are collapsed behind **Auto-detected files (N)**, and the tab label counts them separately, for example **Changes (6 +240)**. Lists show 50 files at a time with a button for more, and a list of 10 or more has a box to filter it by path.
 
 Filter chips at the top (**All**, **+ Added**, **~ Modified**, **✱ Fixed**, **⟲ Refactored**, **↦ Renamed**, **− Removed**, **✓ Tested**) narrow the list to one kind of change. The selected kind is also **highlighted on the canvas**, so you can see at a glance which tasks and components contain, for example, fixes. Click a file to highlight every node that touched it. Click it again to clear the highlight.
 
@@ -353,7 +356,7 @@ A relative path opens under the session's workspace. If the agent logged a relat
 
 The Activity tab is a timeline of everything that happened in the session, newest first, under a heading for each day (**Today**, **Yesterday**, or the date): mindmap creation, plan status changes, HLD mappings, links, the files an agent logged with their change tallies, and git syncs. A file entry shows its action as a badge, like the Changes tab, with the card it was logged on below it. An entry that changed a task's status starts with that status's icon. Hover over a time to see the full date.
 
-Files that only the [workspace watcher](./how-it-works#git-sync-and-the-workspace-watcher) picked up are left out at first, because there can be hundreds of them. Click **Auto-detected file changes (N)** to mix them in, and again to take them out. A session keeps 100 entries, and these are the first to go when it's full, so a busy workspace can't push out the history of what the agent did. The [Changes tab](#changes-tab) always lists every file.
+Files that only the [workspace watcher](./how-it-works.md#git-sync-and-the-workspace-watcher) picked up are left out at first, because there can be hundreds of them. Click **Auto-detected file changes (N)** to mix them in, and again to take them out. A session keeps 100 entries, and these are the first to go when it's full, so a busy workspace can't push out the history of what the agent did. The [Changes tab](#changes-tab) always lists every file.
 
 Click an entry to select its node and bring it into view. The tab stays open, so you can step through entries one by one, and the entries about the selected node have a brighter bead on the line. Entries about a node that has since been removed can't be clicked.
 
@@ -363,7 +366,7 @@ Entries logged since you [last looked](#what-changed-since-you-last-looked) are 
 
 ## Sync Git
 
-**Sync Git**, beside the session's progress, reads `git status` and `git diff` in the session's workspace and attaches every uncommitted change to the active task. This is the same as the agent calling [`sync_git_status`](../reference/tools#sync-git-status). Use it when the agent edited files without logging them. A message says how many files were synced, or that the working tree is clean. It only works for sessions that have a `workspacePath`, which the agent sets in `create_mindmap`. For other sessions, a message says so and nothing is synced. See [How It Works → Git sync](./how-it-works#git-sync-and-the-workspace-watcher) for details.
+**Sync Git**, beside the session's progress, reads `git status` and `git diff` in the session's workspace and attaches every uncommitted change to the active task. This is the same as the agent calling [`sync_git_status`](../reference/tools.md#sync-git-status). Use it when the agent edited files without logging them. A message says how many files were synced, or that the working tree is clean. It only works for sessions that have a `workspacePath`, which the agent sets in `create_mindmap`. For other sessions, a message says so and nothing is synced. See [How It Works → Git sync](./how-it-works.md#git-sync-and-the-workspace-watcher) for details.
 
 ## Other buttons
 

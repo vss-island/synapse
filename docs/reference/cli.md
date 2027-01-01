@@ -34,6 +34,8 @@ Registers the Synapse MCP server with your coding agents and creates the data di
 
 Without `--client`, `init` only selects the clients it detects:
 
+<div class="filterable" data-label="Filter clients">
+
 | Id | Detected when | How it's configured |
 |---|---|---|
 | `claude-code` | `claude` is on `PATH` | `claude mcp add --scope user synapse -- npx -y synapse-mindmap mcp`. An existing entry is recognized from the "already exists" error. With `--force`, `claude mcp remove --scope user synapse` runs first |
@@ -41,6 +43,8 @@ Without `--client`, `init` only selects the clients it detects:
 | `opencode` | `opencode` is on `PATH`, or its config directory exists | Edits `~/.config/opencode/opencode.json` (or `opencode.jsonc` if present; `$XDG_CONFIG_HOME` is honored). Sets `mcp.servers.synapse`, removes a legacy `mcp.synapse` entry, and adds `$schema` to a new file |
 | `claude-desktop` | Its config directory exists | Edits `claude_desktop_config.json` and sets `mcpServers.synapse` |
 | `cursor` | `~/.cursor` exists | Edits `~/.cursor/mcp.json` and sets `mcpServers.synapse` |
+
+</div>
 
 The Claude Desktop and Cursor entry looks like this:
 
@@ -56,7 +60,7 @@ The Claude Desktop and Cursor entry looks like this:
 
 Before editing a JSON config, `init` copies it to `<file>.bak-<timestamp>`, using an ISO timestamp with `:` and `.` replaced by `-`. Then it writes the new file atomically. If an existing file isn't plain JSON, for example because it has comments, `init` leaves it untouched and prints the snippet to add yourself. That client counts as failed.
 
-When it's done, `init` prints where mindmaps are stored and, if it configured anything, suggests `npx synapse-mindmap viewer --open`. Restart each configured client, or reconnect its MCP servers. Manual setup for every client, including Windsurf, is covered in [Connecting Clients](../guide/clients).
+When it's done, `init` prints where mindmaps are stored and, if it configured anything, suggests `npx synapse-mindmap viewer --open`. Restart each configured client, or reconnect its MCP servers. Manual setup for every client, including Windsurf, is covered in [Connecting Clients](../guide/clients.md).
 
 ### Experimental server
 
