@@ -4,7 +4,7 @@ Synapse's MCP server in [Blood](https://github.com/anomalyco/blood). `npx synaps
 
 ## Build and check it
 
-It needs Blood 0.0.28. From the repository:
+It needs Blood 0.0.30. From the repository:
 
 ```sh
 bun install && bun run build            # the Node server, to compare with
