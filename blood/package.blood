@@ -3,7 +3,7 @@ Package {
     name: "synapse_server"
     version: "0.0.1"
     entry: "synapse_server.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
     ffi: Ffi {}
     deps: [
         Dep { name: "mcp", source: .Blood }

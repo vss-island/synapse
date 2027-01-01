@@ -44,7 +44,7 @@ fn answer(mut s: Server, id: mcp.CallId, result: Result<str, Fault>) {
     let _ = s.session.reply_tool(id, move shown)
 }
 
-fn handle(mut s: Server, event: mcp.Event) needs { std.sys.Host } {
+fn handle(mut s: Server, event: mcp.Event) needs { std.os.Libc, std.sys.Host } {
     match event {
         .Initialized { client, .. } => { s.client = client.name.clone() }
         .CallTool(call) => {
@@ -103,7 +103,7 @@ fn send(mut s: Server) -> bool needs { std.sys.Stdio } {
 }
 
 /// Handle the whole lines in `input`. False once nobody reads the answers any more.
-fn feed(mut s: Server, input: std.bytes.Bytes, mut line: std.bytes.Bytes) -> bool needs { std.sys.Host } {
+fn feed(mut s: Server, input: std.bytes.Bytes, mut line: std.bytes.Bytes) -> bool needs { std.os.Libc, std.sys.Host } {
     let at: u64 = 0
     while at < input.len() {
         match s.framer.feed(input.view_range(at, input.len()), mut line) {

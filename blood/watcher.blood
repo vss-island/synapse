@@ -47,17 +47,17 @@ pub fn Workspaces.next_look(s: Workspaces) -> Option<i64> {
     .Some(IDLE_LOOK_MS)
 }
 
-fn close(move w: Workspace) needs { std.sys.Fs } {
+fn close(move w: Workspace) needs { std.os.Libc, std.sys.Fs } {
     let Workspace { events, .. } = move w
     watch.Watch.close(move events)
 }
 
-pub fn Workspaces.close(move s: Workspaces) needs { std.sys.Fs } {
+pub fn Workspaces.close(move s: Workspaces) needs { std.os.Libc, std.sys.Fs } {
     let Workspaces { list } = move s
     list.drain_with({ move w => close(move w) })
 }
 
-fn drop_at(mut s: Workspaces, i: u64) needs { std.sys.Fs, std.sys.Stdio } {
+fn drop_at(mut s: Workspaces, i: u64) needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } {
     match move s.list.try_remove(i) {
         .Some(w) => {
             std.sys.Stdio.eprintln("[synapse] stopped watching ${printable(w.dir)}")
@@ -70,7 +70,7 @@ fn drop_at(mut s: Workspaces, i: u64) needs { std.sys.Fs, std.sys.Stdio } {
 fn say_watching(dir: str, id: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("[synapse] watching ${printable(dir)} for $id") }
 
 /// Stop recording file changes into a mindmap.
-pub fn Workspaces.stop(mut s: Workspaces, id: str) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Workspaces.stop(mut s: Workspaces, id: str) needs { std.os.Libc, std.sys.Fs, std.sys.Stdio } {
     let i = s.list.len()
     while i > 0 {
         i -= 1
@@ -100,7 +100,7 @@ fn modified_ns(file: Option<str>) -> i64 needs { std.sys.Fs } {
     match try std.sys.Fs.stat(f) { .Ok(st) => st.modified.ns, .Err(_) => 0 }
 }
 
-fn open_watch(dir: str, skipped: Vec<str>) -> watch.Watch needs { std.sys.Fs } fails { Fault } {
+fn open_watch(dir: str, skipped: Vec<str>) -> watch.Watch needs { std.os.Libc, std.sys.Fs } fails { Fault } {
     let config = watch.Config.new()
     config.coalesce_ms = 0
     config.ignore = skipped.clone()
@@ -115,7 +115,7 @@ fn open_watch(dir: str, skipped: Vec<str>) -> watch.Watch needs { std.sys.Fs } f
 
 /// Record file changes in `path` into mindmap `id` from now on. A directory has one watcher, and a mindmap gets
 /// one directory's changes. Another server's watcher gives way at its next change, since the claim says so.
-pub fn Workspaces.collect(mut s: Workspaces, id: str, path: str) needs { std.sys.Host } {
+pub fn Workspaces.collect(mut s: Workspaces, id: str, path: str) needs { std.os.Libc, std.sys.Host } {
     if path.len() == 0 { return }
     let dir = full_path(path)
     if !(std.sys.Fs.exists(dir) ?? false) { return }
